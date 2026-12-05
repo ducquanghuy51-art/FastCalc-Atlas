@@ -1,7 +1,7 @@
 # Báo cáo Kiểm kê Toàn diện Các Đối tượng Giải tích (THCS → THPT → HSG → Olympic Toán) & Mức độ Đáp ứng của `fastcalc` v2.0.0
 
-> **Phạm vi đối chiếu:** Mã nguồn `packages/fastcalc` (`v2.0.0`, 125 public runtime symbols theo `docs/reference/api-surface.json`).
-> **Bản chất engine hiện tại:** Pure functional, kết hợp **Exact Symbolic/Algebraic Engine** (số hữu tỉ `BigRatMath`, căn thức chính xác `AlgScalar`, rút gọn/khai triển AST, đa thức 1 biến, giải PT/BPT/Hệ chính xác, tương giao tham số, cực trị SOS/miền giá trị $\Delta_x$, chứng minh BĐT sơ cấp, lượng giác symbolic, dãy số/truy hồi tuyến tính/CSC/CSN chính xác, xuất LaTeX) và **Numeric-first Calculus Engine** (sai phân hữu hạn bậc 4, tích phân Simpson + Kahan, chia đôi *bisection*, *golden-section*, ODE RK4/Euler). Chưa hỗ trợ **đạo hàm/tích phân bất định symbolic**, **số phức**, **chuỗi vô hạn tổng quát** và **giải tích nhiều biến vi tích phân**.
+> **Phạm vi đối chiếu:** Mã nguồn `packages/fastcalc` (`v2.0.0`, 134 public runtime symbols theo `docs/reference/api-surface.json`).
+> **Bản chất engine hiện tại:** Pure functional, kết hợp **Exact Symbolic/Algebraic Engine** (số hữu tỉ `BigRatMath`, căn thức chính xác `AlgScalar`, rút gọn/khai triển AST, đa thức 1 biến, giải PT/BPT/Hệ chính xác, tương giao tham số, cực trị SOS/miền giá trị $\Delta_x$, chứng minh BĐT sơ cấp, lượng giác symbolic, dãy số/truy hồi tuyến tính/CSC/CSN chính xác, đạo hàm & nguyên hàm bất định symbolic AST, phương trình vi phân/hàm ẩn tích phân, tiếp tuyến/BBT/đối xứng & biện luận tham số $m$, xuất LaTeX) và **Numeric-first Calculus Engine** (sai phân hữu hạn bậc 4, tích phân Simpson + Kahan, chia đôi *bisection*, *golden-section*, ODE RK4/Euler). Chưa hỗ trợ **số phức**, **chuỗi vô hạn tổng quát** và **giải tích nhiều biến vi tích phân**.
 
 ---
 
@@ -20,11 +20,11 @@
 | Cấp độ / Nhóm chuyên đề | Tổng số đối tượng kiểm kê | ✅ Đã có | 🟡 Một phần | ❌ Chưa có | Ghi chú chính |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | **I. Tiền Giải tích (THCS)** | 24 | 24 | 0 | 0 | Phủ 100% THCS: số học `BigRat`, tập hợp số/khoảng, biểu thức/đa thức, giải PT/BPT/Hệ, Oxy, tương giao `(d)-(P)` tham số `m`, cực trị đại số & BĐT sơ cấp. |
-| **II. Giải tích THPT (10–12)** | 56 | 36 | 16 | 4 | Phủ 100% Hàm số đại cương, Biến đổi đồ thị, Dấu tam thức bậc hai, Quy hoạch tuyến tính, Lượng giác (Lớp 10–11) & Dãy số, CSC, CSN (Lớp 11); khảo sát số, tiếp tuyến, tích phân xác định, tròn xoay. |
-| **III. Chuyên đề HSG** | 29 | 1 | 5 | 23 | Có `gcd` & phân tích đa thức hữu tỉ, Taylor (bậc ≤ 8), ODE cấp 1, kiểm tra khả vi/tiếp tuyến. |
+| **II. Giải tích THPT (10–12)** | 66 | 53 | 10 | 3 | Phủ 100% Hàm số đại cương, Biến đổi đồ thị, Dấu tam thức bậc hai, Quy hoạch tuyến tính, Lượng giác (Lớp 10–11), Dãy số/CSC/CSN (Lớp 11), **Đạo hàm, Vi phân & Khảo sát hàm số (Lớp 11–12)** và **Nguyên hàm, Tích phân & Ứng dụng (Lớp 12)**; còn 3 ❌ là giới hạn dãy số & số phức. |
+| **III. Chuyên đề HSG** | 29 | 2 | 7 | 20 | Có `gcd` & phân tích đa thức hữu tỉ, Taylor (dùng đạo hàm symbolic AST khi có biểu thức), ODE cấp 1, kiểm tra khả vi/tiếp tuyến. |
 | **IV. Giải tích Olympic & ĐH** | 28 | 0 | 2 | 26 | Chưa có chuỗi, tích phân suy rộng, giải tích nhiều biến, giải tích phức, biến phân. |
-| **V. Hạ tầng Toán & Đồ họa** | 18 | 6 | 8 | 4 | Parser bổ sung `cot/sec/csc/arccot/acot/cbrt/log2/round/trunc/frac` & chế độ góc `rad`/`deg`; `BigRatMath` & tầng Symbolic đại số cơ bản + LaTeX; thiếu đạo hàm/nguyên hàm symbolic & Marching Squares. |
-| **Tổng cộng** | **155** | **67** | **31** | **57** | **~43% đầy đủ, ~20% một phần, ~37% chưa có** |
+| **V. Hạ tầng Toán & Đồ họa** | 8 | 2 | 6 | 0 | Parser bổ sung `cot/sec/csc/arccot/acot/cbrt/log2/round/trunc/frac` & chế độ góc `rad`/`deg`; `BigRatMath` & tầng Symbolic đại số + đạo hàm & nguyên hàm symbolic AST + LaTeX + `VariationModel` chuẩn SGK; thiếu CAS đa biến & Marching Squares. |
+| **Tổng cộng** | **155** | **81** | **25** | **49** | **~52% đầy đủ, ~16% một phần, ~32% chưa có** |
 
 ---
 
@@ -141,33 +141,33 @@
 | STT | Đối tượng / Chủ đề | Trạng thái | API / Thành phần liên quan | Ghi chú & Khoảng trống |
 | :-: | :--- | :---: | :--- | :--- |
 | 58 | Đạo hàm tại điểm & tính khả vi (đạo hàm trái/phải) | ✅ | `computeDifferentiability` | Kiểm tra liên tục + đạo hàm trái/phải, trả về `differentiable`, `derivative`, `leftDerivative`, `rightDerivative`. |
-| 59 | Đạo hàm symbolic $f'(x)$ (tạo hàm mới dạng biểu thức AST) | ❌ | — | Chưa có symbolic differentiation! Không thể xuất công thức $f'(x)$ hay $f''(x)$ dạng biểu thức toán học. |
-| 60 | Đạo hàm cấp cao $f''(x), \dots, f^{(n)}(x)$ | 🟡 | `computeTaylor` (nội bộ), `deriv2` | Tính nội bộ bằng sai phân hữu hạn bậc $k$ (chỉ giới hạn $\le 8$ trong `computeTaylor` vì bất ổn định số). Chưa export API `computeDerivative(target, { at, order })`. |
-| 61 | Vi phân $dy = f'(x)\,dx$ & xấp xỉ tuyến tính | ❌ | — | Chưa có hàm riêng (dù có thể ghép từ `computeTangents`). |
-| 62 | Tiếp tuyến tại điểm $(x_0, f(x_0))$ | ✅ | `computeTangents` | Trả về điểm tiếp xúc, hệ số góc, tung độ gốc, chuỗi phương trình và hàm `evaluate(x)`. |
-| 63 | Tiếp tuyến đi qua điểm $A(x_A, y_A)$ / có hệ số góc $k$ cho trước | ❌ | — | `computeTangents` mới hỗ trợ tiếp tuyến *tại* hoành độ `at: x0`; chưa giải bài toán tiếp tuyến đi qua điểm ngoài đồ thị hay song song/vuông góc đường thẳng cho trước. |
+| 59 | Đạo hàm symbolic $f'(x)$ (tạo hàm mới dạng biểu thức AST) | ✅ | `computeDerivative`, `deriveDerivative` | Tính đạo hàm symbolic trên AST kèm rút gọn đại số / GCD phân thức, xuất `expr`, `latex` và dựng `FunctionEntity` mới (`deriveDerivative`). |
+| 60 | Đạo hàm cấp cao $f''(x), \dots, f^{(n)}(x)$ | ✅ | `computeDerivative`, `deriveDerivative`, `computeTaylor` | Hỗ trợ `order` tùy biến (symbolic AST tới bậc 20, fallback sai phân số tới bậc 8 cho callback) và tính trực tiếp giá trị `at`; `computeTaylor` tận dụng đạo hàm symbolic AST khi có biểu thức. |
+| 61 | Vi phân $dy = f'(x)\,dx$ & xấp xỉ tuyến tính | ✅ | `computeDifferential` | Tính vi phân $dy = f'(x_0)\,dx$, biểu thức vi phân symbolic $f'(x)\,dx$, xấp xỉ tuyến tính $L(x) = f(x_0) + f'(x_0)(x - x_0)$ và đánh giá sai số so với $f(x_0 + dx)$. |
+| 62 | Tiếp tuyến tại điểm $(x_0, f(x_0))$ | ✅ | `computeTangents`, `solveTangentLines` | Trả về điểm tiếp xúc, hệ số góc, tung độ gốc, chuỗi phương trình và hàm `evaluate(x)`. |
+| 63 | Tiếp tuyến đi qua điểm $A(x_A, y_A)$ / có hệ số góc $k$ cho trước | ✅ | `solveTangentLines` | Giải đầy đủ các dạng: qua điểm $A(x_A, y_A)$ (kể cả ngoài đồ thị), có hệ số góc $k$, song song (tự loại tiếp tuyến trùng), vuông góc với đường thẳng cho trước, tại tung độ $y_0$ hoặc tại hoành độ $x_0$. |
 | 64 | Pháp tuyến của đồ thị tại điểm $x_0$ | ✅ | `computeNormal` | Trả về `LineEquationResult` và báo lỗi rõ khi tiếp tuyến nằm ngang ($f'(x_0)=0$). |
 | 65 | Ứng dụng đạo hàm trong Động học ($v = s'$, $a = s''$, chuyển động cong) | ✅ | `computeKinematics` | Hỗ trợ cả hàm $s(t)$ 1D và đường tham số $(x(t), y(t))$: trả về vị trí, vận tốc, gia tốc, tốc độ, độ cong $\kappa$. |
 | 66 | Tính đơn điệu & Cực trị (điều kiện cần/đủ, cực đại, cực tiểu) | ✅ | `computeVariationTable`, `computeOptimum` | Tìm điểm dừng, kiểm tra đổi dấu $f'$ để phân loại `extremum` / `stationary`, tìm GTLN/GTNN trên đoạn `[a, b]`. |
-| 67 | Bảng biến thiên (BBT) đầy đủ | 🟡 | `computeVariationTable`, `buildVariationModel` | Hoạt động tốt trên đoạn hữu hạn `[a, b]`; **chưa hỗ trợ biên $\pm\infty$**, chưa tích hợp trực tiếp cột tiệm cận đứng (`||`) & giới hạn vô cực vào cấu trúc bảng biến thiên chuẩn SGK Việt Nam. |
+| 67 | Bảng biến thiên (BBT) đầy đủ | ✅ | `computeVariationTable`, `buildVariationModel` | Hỗ trợ cả đoạn `[a, b]` lẫn toàn $\mathbb{R}$ / biên $\pm\infty$, nhận diện tiệm cận đứng (`||` / `doubleBar`), miền không xác định (`undefined`), giới hạn 1 phía $\pm\infty$, xuất `columns`, `markdown` & `latex` chuẩn SGK Việt Nam. |
 | 68 | Tiệm cận đứng, tiệm cận ngang, tiệm cận xiên | ✅ | `computeAsymptotes` | Hỗ trợ cả 3 loại tiệm cận (đứng, ngang, xiên) bằng dò cực trị nghịch đảo + giới hạn tại $\pm 10^4..4\cdot10^4$. |
 | 69 | Tính lồi/lõm & Điểm uốn của đồ thị | ✅ | `computeConcavity`, `computeSpecialPoints` | Tìm nghiệm $f''(x)=0$ có đổi dấu, phân chia khoảng `'up' | 'down' | 'linear'` và liệt kê điểm uốn. |
 | 70 | Điểm đặc biệt của đồ thị (giao Ox, giao Oy, cực trị, điểm uốn) | ✅ | `computeSpecialPoints` | Tổng hợp đầy đủ trên `[a, b]`. |
-| 71 | Tâm đối xứng & Trục đối xứng bất kì của đồ thị (vd tâm đối xứng hàm bậc 3, hàm phân thức) | 🟡 | `computeSymmetry` | `computeSymmetry` mới kiểm tra đối xứng qua $Oy$ (chẵn) và gốc $O$ (lẻ); chưa tìm tâm đối xứng $I(x_0, y_0)$ hoặc trục đối xứng $x = x_0$ tổng quát. |
+| 71 | Tâm đối xứng & Trục đối xứng bất kì của đồ thị (vd tâm đối xứng hàm bậc 3, hàm phân thức) | ✅ | `computeSymmetry` | Kiểm tra chẵn/lẻ, tự động tìm & kiểm chứng trục đối xứng $x = x_0$ (`symmetryAxis`) và tâm đối xứng $I(x_0, y_0)$ (`symmetryCenter`) cho bậc 3, nhất biến, phân thức 2/1, bậc 2, lượng giác; hỗ trợ truyền `axis` hoặc `center` cần kiểm chứng. |
 | 72 | Tương giao 2 đồ thị $f(x) = g(x)$ | ✅ | `computeCurveIntersections` | Tìm tất cả giao điểm trên `[a, b]`. |
-| 73 | Bài toán chứa tham số $m$ (biện luận số nghiệm, đơn điệu trên $K$, cực trị thỏa điều kiện) | 🟡 | `deriveParams`, `computeParamCondition` | `computeParamCondition` quét lưới tham số rời rạc (`paramSteps`) trên đoạn hữu hạn và lọc theo predicate số nghiệm; **chưa tìm khoảng tham số liên tục chính xác** (biện luận giải tích). |
+| 73 | Bài toán chứa tham số $m$ (biện luận số nghiệm, đơn điệu trên $K$, cực trị thỏa điều kiện) | ✅ | `solveParametricCalculus`, `deriveParams`, `computeParamCondition` | `solveParametricCalculus` biện luận giải tích ra tập khoảng liên tục `IntervalSetEntity` chính xác (đơn điệu trên $\mathbb{R}$ / khoảng $K$ cho bậc 3, nhất biến; cực trị / Vi-ét / trùng phương; số nghiệm tương giao), bổ trợ cùng quét tham số `computeParamCondition`. |
 
 ### 8. Nguyên hàm, Tích phân & Ứng dụng (Lớp 12)
 
 | STT | Đối tượng / Chủ đề | Trạng thái | API / Thành phần liên quan | Ghi chú & Khoảng trống |
 | :-: | :--- | :---: | :--- | :--- |
-| 74 | Nguyên hàm bất định $\int f(x)\,dx = F(x) + C$ (tìm công thức symbolic) | ❌ | — | Chưa có tích phân bất định symbolic (chỉ có hàm tích lũy số). |
+| 74 | Nguyên hàm bất định $\int f(x)\,dx = F(x) + C$ (tìm công thức symbolic) | ✅ | `computeAntiderivative`, `deriveAntiderivative` | Tìm nguyên hàm symbolic trên AST (bảng cơ bản, phân thức hữu tỉ tách phần thực/bậc 2 chính xác, đổi biến $u$-substitution, từng phần IBP, biến đổi lượng giác, căn tuyến tính) kèm kiểm chứng $F'(x)=f(x)$, giải hằng số $C$ từ điều kiện đầu $F(x_0)=y_0$ và fallback tích lũy số. |
 | 75 | Tích phân xác định $\int_a^b f(x)\,dx$ | ✅ | `computeIntegral` | Dùng Simpson tổng hợp + cộng bù Kahan (chính xác cao với hàm trơn không kỳ dị). |
 | 76 | Hàm tích phân tích lũy $A(x) = \int_a^x f(t)\,dt$ | ✅ | `createAccumulation` | Rất hay: tạo hẳn một `FunctionEntity` có thể đưa ngược vào khảo sát/vẽ đồ thị/tính đạo hàm! |
 | 77 | Diện tích hình phẳng (giữa đường cong & $Ox$, hoặc giữa 2 đường cong) | ✅ | `computeArea` | Hỗ trợ diện tích đại số (`signed: true`) và diện tích hình học $|f(x)-g(x)|$ (`signed: false`). |
-| 78 | Thể tích vật thể tròn xoay (quay quanh $Ox$, quanh $Oy$) | ✅ | `computeSolid` | Hỗ trợ cả quanh $Ox$ ($\pi\int y^2 dx$) và quanh $Oy$ (phương pháp ống trụ $2\pi\int |x y| dx$). |
-| 79 | Thể tích vật thể có thiết diện $S(x)$ vuông góc trục $Ox$ | 🟡 | `computeIntegral` | Có thể tính trực tiếp bằng `computeIntegral(S, { range })`, chưa có wrapper ngữ nghĩa riêng. |
-| 80 | Bài toán hàm ẩn tích phân (cho $f'(x)$, $f(a)=b$ tìm $f(x)$; hệ thức tích phân) | 🟡 | `solveOde`, `createAccumulation` | Giải được bài toán giá trị đầu $y'=f'(x)$ bằng `solveOde` hoặc `createAccumulation`, chưa giải được phương trình hàm tích phân symbolic. |
+| 78 | Thể tích vật thể tròn xoay (quay quanh $Ox$, quanh $Oy$) | ✅ | `computeSolid` | Hỗ trợ quanh $Ox$ ($\pi\int y^2 dx$), quanh $Oy$ (phương pháp ống trụ $2\pi\int |x y| dx$) và khối tròn xoay giữa 2 đường cong (`second`, vòng đệm / vỏ trụ). |
+| 79 | Thể tích vật thể có thiết diện $S(x)$ vuông góc trục $Ox$ | ✅ | `computeCrossSectionVolume`, `computeIntegral` | Tính $V = \int_a^b S(x)\,dx$ với $S(x)$ cho trực tiếp (`raw`) hoặc dựng tự động từ cạnh/đường kính cho thiết diện hình vuông, tam giác đều, nửa hình tròn và hình tròn. |
+| 80 | Bài toán hàm ẩn tích phân (cho $f'(x)$, $f(a)=b$ tìm $f(x)$; hệ thức tích phân) | ✅ | `solveIntegralEquation`, `solveOde`, `createAccumulation` | Giải symbolic (và RK4/Simpson fallback) các bài toán hàm ẩn tích phân lớp 12: IVP $f'(x)=g(x)$, PTVP tuyến tính cấp 1 (nhân tử tích phân / quy tắc nhân $(p_1 f)'$), tách biến, Fredholm chứa tham số tích phân, Volterra đạo hàm cận biến $\int_a^{v(x)} f(t)\,dt = G(x)$ và phương trình hàm đối xứng. |
 
 ### 9. Số phức, Hình học Giải tích phẳng & Xác suất liên tục (THPT)
 
@@ -303,9 +303,9 @@
 | 148 | Bộ phân tích biểu thức (Parser + AST) | 🟡 | `internal/parser/index.ts` (`parseExpression`, `evaluateAst`, `compileExpression`, `extractVariables`) | Hỗ trợ `+ - * / ^`, nhân ngầm (`2x`, `x(x+1)`), `cot, sec, csc, cbrt, log2, round, trunc, frac`, hằng `pi, e`. **Còn thiếu:** hàm hyperbolic, `mod, min, max`, số phức `i`, hàm nhiều tham số. |
 | 149 | Tính tổng bù & thống kê ổn định số | 🟡 | `internal/math/index.ts` (`kahanSum`, `welfordStats`) | Đã cài đặt chuẩn IEEE-754 nhưng đang ẩn trong `internal`, chưa export cho người dùng cuối. |
 | 150 | Số học chính xác hữu tỉ (`BigRat`) & Số nguyên lớn | 🟡 | `BigRatMath`, `evaluateExact`, `simplifyRadical`, `types/index.ts` (`BigRat`) | Đã export public `BigRatMath` & rút gọn căn thức; chưa có `BigFloat` / `Decimal` chính xác tùy ý hay **Interval Arithmetic**. |
-| 151 | Engine Đại số hình thức (Symbolic CAS) | 🟡 | `simplifyExpression`, `expandExpression`, `formatLatex`, `createPolynomial`, `solveEquation`, `solveInequality`, `solveSystem`, `computeLineParabola`, `computeAlgebraicExtremum`, `verifyInequality` | Đã có chuẩn hóa AST, rút gọn/khai triển, giải PT/BPT/Hệ chính xác, tương giao tham số, cực trị SOS/$\Delta_x$, chứng minh BĐT & LaTeX; **chưa có** đạo hàm/nguyên hàm symbolic tổng quát. |
+| 151 | Engine Đại số hình thức (Symbolic CAS) | 🟡 | `simplifyExpression`, `expandExpression`, `formatLatex`, `createPolynomial`, `computeDerivative`, `deriveDerivative`, `computeAntiderivative`, `deriveAntiderivative`, `solveIntegralEquation`, `solveEquation`, `solveInequality`, `solveSystem`, `computeLineParabola`, `computeAlgebraicExtremum`, `verifyInequality`, `solveParametricCalculus` | Đã có chuẩn hóa AST, rút gọn/khai triển, đạo hàm & nguyên hàm bất định symbolic AST, giải PT/BPT/Hệ chính xác, PTVP & hàm ẩn tích phân, tương giao/biện luận tham số, cực trị SOS/$\Delta_x$, chứng minh BĐT & LaTeX; **chưa có** CAS nhiều biến, biến đổi tích phân (Laplace/Fourier) và thuật toán Risch đầy đủ cho mọi hàm đặc biệt. |
 | 152 | Chuẩn bị dữ liệu vẽ đồ thị đường cong 2D | 🟡 | `computeCurvePath`, `buildScene`, `createSceneBuilder` | **Điểm nghẽn UX:** `buildScene(fnEntity)` hiện chỉ gọi `entityPreviewLayer` (vẽ chấm tròn đại diện entity) chứ **không tự lấy mẫu đường cong** từ `FunctionEntity` / `ParametricEntity` / `PolarEntity` / `ImplicitEntity` / `ConicEntity`. Ngoài ra `computeCurvePath` chưa hỗ trợ `ImplicitEntity` (Marching Squares) và `ConicEntity`, và chưa tự tách nét tại điểm gián đoạn/tiệm cận đứng (dẫn đến nối nét chéo qua cực vô cực nếu không cắt nhánh). |
-| 153 | Xuất LaTeX & Bảng biến thiên / Bảng xét dấu | 🟡 | `formatLatex`, `getSceneLatexLabels`, `buildVariationModel`, `buildSignTable`, `exportTable`, `exportDelimited` | Đã có `formatLatex` chuyển biểu thức/kết quả đại số sang LaTeX chuẩn và xuất bảng; chưa vẽ trực tiếp SVG Bảng biến thiên chuẩn SGK. |
+| 153 | Xuất LaTeX & Bảng biến thiên / Bảng xét dấu | 🟡 | `formatLatex`, `getSceneLatexLabels`, `buildVariationModel`, `buildSignTable`, `exportTable`, `exportDelimited` | Đã có `formatLatex`, `buildVariationModel` đầy đủ `-∞`, `+∞`, `||` (hai gạch tiệm cận đứng), `columns`, `markdown` & `latex` chuẩn SGK và xuất bảng; chưa vẽ trực tiếp SVG Bảng biến thiên chuẩn SGK. |
 | 154 | Xuất SVG & Canvas 2D + Hệ Theme học thuật | ✅ | `SvgDriver`, `renderSvg`, `CanvasDriver`, `renderCanvas`, 12 themes (`sgk-vietnam`, `exam-universal`, `ams-classic`, ...) | Rất hoàn thiện, SSR-safe, kiểm tra tương phản WCAG (`contrastRatio`), hỗ trợ hit-test (`hitTestScene`). |
 | 155 | Hủy tác vụ (`AbortSignalLike`) & Bảo vệ giới hạn tài nguyên | ✅ | `MAX_STEPS = 100_000`, `MAX_AST_DEPTH = 32`, `MAX_EXPRESSION_LENGTH = 512`, `FastCalcError` (12 mã lỗi) | Thiết kế kiến trúc cực kỳ sạch, bất biến (`deepFreeze`), an toàn cho sandbox trình duyệt / Web Worker. |
 

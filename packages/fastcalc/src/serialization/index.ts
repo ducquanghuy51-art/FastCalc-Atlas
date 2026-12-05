@@ -1,11 +1,12 @@
 import { FastCalcError, FASTCALC_ERROR_CODES } from '../errors/index.js';
-import type { DelimitedOptions, Table, TableOptions } from '../types/index.js';
+import type { DelimitedOptions, Table, TableOptions, VariationModelColumn } from '../types/index.js';
 import { deepFreeze } from '../internal/utils/freeze.js';
 import { assertPlainObject, rejectUnknownKeys, validateRange } from '../internal/validation/index.js';
 import {
   computeSolutionsAt,
   computeVariationTable,
   type EvaluableTarget,
+  type VariationPoint,
   type VariationTableResult,
 } from '../compute/index.js';
 import { createFunction, formatNumber, type PiecewiseEntity } from '../core/factories.js';
@@ -169,7 +170,50 @@ export interface VariationModel {
   readonly xValues: readonly string[];
   readonly derivativeSigns: readonly string[];
   readonly yValues: readonly string[];
-  readonly trends: readonly ('increasing' | 'decreasing' | 'constant')[];
+  readonly trends: readonly ('increasing' | 'decreasing' | 'constant' | 'undefined')[];
+  readonly doubleBarIndices: readonly number[];
+  readonly columns: readonly VariationModelColumn[];
+  readonly markdown: string;
+  readonly latex: string;
+}
+
+function formatVariationScalar(val: number | null | undefined, useLatex = false): string {
+  if (val === null || val === undefined || Number.isNaN(val)) return 'undef';
+  if (val === Infinity) return useLatex ? '+\\infty' : '+∞';
+  if (val === -Infinity) return useLatex ? '-\\infty' : '-∞';
+  return formatNumber(val, { decimals: 4 });
+}
+
+function formatPointYStr(p: VariationPoint, useLatex = false): string {
+  if (p.doubleBar || (p.y === null && (p.leftLimit !== undefined || p.rightLimit !== undefined))) {
+    const lStr = p.leftLimit !== undefined && p.leftLimit !== null ? formatVariationScalar(p.leftLimit, useLatex) : 'undef';
+    const rStr = p.rightLimit !== undefined && p.rightLimit !== null ? formatVariationScalar(p.rightLimit, useLatex) : 'undef';
+    const sep = useLatex ? ' \\parallel ' : ' || ';
+    if (lStr !== 'undef' || rStr !== 'undef') {
+      return `${lStr}${sep}${rStr}`;
+    }
+    return useLatex ? '\\parallel' : '||';
+  }
+  return formatVariationScalar(p.y, useLatex);
+}
+
+function validateModelRange(range: readonly [number, number]): readonly [number, number] {
+  if (!Array.isArray(range) || range.length !== 2 || typeof range[0] !== 'number' || typeof range[1] !== 'number') {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.INVALID_INPUT,
+      'buildVariationModel',
+      'Range must be a [min, max] numeric tuple.',
+    );
+  }
+  const [a, b] = range;
+  if (Number.isNaN(a) || Number.isNaN(b) || a >= b) {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.INVALID_INPUT,
+      'buildVariationModel',
+      'Range requires min < max.',
+    );
+  }
+  return [Object.is(a, -0) ? 0 : a, Object.is(b, -0) ? 0 : b] as const;
 }
 
 /** Build a structured, deeply frozen variation model from a VariationTableResult or function. */
@@ -184,16 +228,100 @@ export function buildVariationModel(
     'intervals' in targetOrTable
       ? (targetOrTable as VariationTableResult)
       : computeVariationTable(targetOrTable as EvaluableTarget, {
-          range: validateRange(range ?? [-5, 5], 'buildVariationModel'),
+          range: range ? validateModelRange(range) : ([-Infinity, Infinity] as const),
         });
+
+  const xValues = table.points.map((p) => formatVariationScalar(p.x, false));
+  const derivativeSigns = table.intervals.map((iv) => iv.derivativeSign);
+  const yValues = table.points.map((p) => formatPointYStr(p, false));
+  const trends = table.intervals.map((iv) => iv.trend);
+  const doubleBarIndices: number[] = [];
+
+  const columns: VariationModelColumn[] = table.points.map((p, idx) => {
+    const isDoubleBar = Boolean(p.doubleBar);
+    if (isDoubleBar) doubleBarIndices.push(idx);
+    const xStr = xValues[idx]!;
+    const yStr = yValues[idx]!;
+    const dSign =
+      p.kind === 'boundary'
+        ? ''
+        : isDoubleBar
+          ? '||'
+          : p.derivative === null
+            ? '|'
+            : Math.abs(p.derivative) < 1e-6
+              ? '0'
+              : String(formatNumber(p.derivative, { decimals: 4 }));
+
+    return {
+      x: xStr,
+      kind: p.kind,
+      derivativeSign: dSign,
+      y: yStr,
+      ...(p.leftLimit !== undefined && p.leftLimit !== null
+        ? { leftLimit: formatVariationScalar(p.leftLimit, false) }
+        : {}),
+      ...(p.rightLimit !== undefined && p.rightLimit !== null
+        ? { rightLimit: formatVariationScalar(p.rightLimit, false) }
+        : {}),
+      doubleBar: isDoubleBar,
+    };
+  });
+
+  // Build Markdown & LaTeX table representations
+  const xCells: string[] = [];
+  const dCells: string[] = [];
+  const yCells: string[] = [];
+  for (let i = 0; i < columns.length; i += 1) {
+    const col = columns[i]!;
+    xCells.push(col.x);
+    dCells.push(col.derivativeSign || ' ');
+    yCells.push(col.y);
+    if (i < table.intervals.length) {
+      const iv = table.intervals[i]!;
+      xCells.push('');
+      dCells.push(iv.derivativeSign === 'undef' ? 'undef' : iv.derivativeSign);
+      yCells.push(
+        iv.trend === 'increasing'
+          ? '↗'
+          : iv.trend === 'decreasing'
+            ? '↘'
+            : iv.trend === 'constant'
+              ? '→'
+              : 'undef',
+      );
+    }
+  }
+  const mdHeader = `| x | ${xCells.join(' | ')} |`;
+  const mdSep = `| --- | ${xCells.map(() => '---').join(' | ')} |`;
+  const mdDeriv = `| y' | ${dCells.join(' | ')} |`;
+  const mdY = `| y | ${yCells.join(' | ')} |`;
+  const markdown = [mdHeader, mdSep, mdDeriv, mdY].join('\n');
+
+  const texX = table.points.map((p) => formatVariationScalar(p.x, true));
+  const texY = table.points.map((p) => formatPointYStr(p, true));
+  const latexParts: string[] = [];
+  for (let i = 0; i < columns.length; i += 1) {
+    latexParts.push(`${texX[i]}: ${texY[i]}`);
+    if (i < table.intervals.length) {
+      const iv = table.intervals[i]!;
+      const arrow = iv.trend === 'increasing' ? '\\nearrow' : iv.trend === 'decreasing' ? '\\searrow' : '\\to';
+      latexParts.push(`${iv.derivativeSign} (${arrow})`);
+    }
+  }
+  const latex = latexParts.join(' \\; ');
 
   return deepFreeze({
     kind: 'variation-model',
     range: table.range,
-    xValues: table.points.map((p) => formatNumber(p.x, { decimals: 4 })),
-    derivativeSigns: table.intervals.map((iv) => iv.derivativeSign),
-    yValues: table.points.map((p) => (p.y === null ? 'undef' : formatNumber(p.y, { decimals: 4 }))),
-    trends: table.intervals.map((iv) => iv.trend),
+    xValues,
+    derivativeSigns,
+    yValues,
+    trends,
+    doubleBarIndices,
+    columns,
+    markdown,
+    latex,
   });
 }
 

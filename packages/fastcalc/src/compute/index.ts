@@ -10,7 +10,7 @@ import {
 } from '../core/factories.js';
 import { FastCalcError, FASTCALC_ERROR_CODES } from '../errors/index.js';
 import { kahanSum } from '../internal/math/index.js';
-import { compileExpression } from '../internal/parser/index.js';
+import { compileExpression, evaluateAst } from '../internal/parser/index.js';
 import { deepFreeze } from '../internal/utils/freeze.js';
 import {
   assertPlainObject,
@@ -27,7 +27,21 @@ import type {
   IntervalSetEntity,
   IntervalSetInput,
   Point2D,
+  RealInterval,
+  SymmetryAxisInfo,
+  SymmetryCenterInfo,
 } from '../types/index.js';
+import { formatAstExpr } from './algebra.js';
+import {
+  analyzeGeneralSymmetry,
+  computeDerivative,
+  computeDifferential,
+  deriveDerivative,
+  solveParametricCalculus,
+  solveTangentLines,
+  trySymbolicDerivativeAst,
+} from './calculus-analysis.js';
+import { solveEquation } from './equations.js';
 import {
   analyzeExactDomain,
   analyzeSymbolicInverse,
@@ -36,8 +50,37 @@ import {
   resolveTargetInfo,
 } from './general-functions.js';
 import { buildIntervalEntity, intersectIntervals } from './intervals.js';
+import {
+  computeContinuity,
+  computeIntervalContinuity,
+  computeLimit,
+  computeSequenceLimit,
+  verifyIntermediateValue,
+  type ComputeContinuityOptions,
+  type ComputeLimitOptions,
+  type ContinuityResult,
+  type LimitResult,
+  type LimitStatus,
+} from './limits-continuity.js';
 
-export { computeRange };
+export {
+  computeRange,
+  computeDerivative,
+  deriveDerivative,
+  computeDifferential,
+  solveTangentLines,
+  solveParametricCalculus,
+  computeLimit,
+  computeContinuity,
+  computeSequenceLimit,
+  computeIntervalContinuity,
+  verifyIntermediateValue,
+  type LimitStatus,
+  type ComputeLimitOptions,
+  type LimitResult,
+  type ComputeContinuityOptions,
+  type ContinuityResult,
+};
 export type EvaluableTarget = string | ScalarFn | FunctionEntity | PiecewiseEntity;
 
 const MAX_STEPS = 100_000;
@@ -379,109 +422,6 @@ export function computeDomain(target: EvaluableTarget, options: ComputeDomainOpt
   });
 }
 
-export interface ComputeLimitOptions {
-  readonly at: number;
-  readonly direction?: 'both' | 'left' | 'right' | undefined;
-  readonly tolerance?: number | undefined;
-}
-
-export interface LimitResult {
-  readonly exists: boolean;
-  readonly value: number | null;
-  readonly left: number | null;
-  readonly right: number | null;
-  readonly at: number;
-  readonly direction: 'both' | 'left' | 'right';
-}
-
-function oneSidedLimit(fn: ScalarFn, at: number, dir: 'left' | 'right', tol: number): number | null {
-  if (at === Infinity || at === -Infinity) {
-    const sign = at === Infinity ? 1 : -1;
-    const xs = [1e2, 1e3, 1e4, 1e5, 1e6];
-    const ys = xs.map((v) => fn(sign * v));
-    const last = ys[ys.length - 1];
-    const prev = ys[ys.length - 2];
-    if (last === undefined || prev === undefined) return null;
-    if (!Number.isFinite(last)) return last;
-    if (Math.abs(last - prev) <= Math.max(tol, 1e-4 * Math.abs(last))) return last;
-    return null;
-  }
-
-  const sign = dir === 'right' ? 1 : -1;
-  const hs = [1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7];
-  const vals: number[] = [];
-  for (const h of hs) {
-    const y = fn(at + sign * h);
-    if (Number.isFinite(y)) vals.push(y);
-  }
-  if (vals.length < 3) {
-    // Check divergence to +/-Infinity
-    const y1 = fn(at + sign * 1e-4);
-    const y2 = fn(at + sign * 1e-6);
-    if (Math.abs(y2) > 1e6 && Math.abs(y2) > Math.abs(y1) * 10) {
-      return y2 > 0 ? Infinity : -Infinity;
-    }
-    return null;
-  }
-  const last = vals[vals.length - 1]!;
-  const prev = vals[vals.length - 2]!;
-  if (Math.abs(last - prev) <= Math.max(tol, 1e-4)) {
-    return Math.abs(last) < 1e-12 ? 0 : last;
-  }
-  // Check divergence
-  if (Math.abs(last) > 1e6 && Math.abs(last) > Math.abs(prev) * 5) {
-    return last > 0 ? Infinity : -Infinity;
-  }
-  return null;
-}
-
-export function computeLimit(target: EvaluableTarget, options: ComputeLimitOptions): LimitResult {
-  assertPlainObject(options, 'computeLimit');
-  rejectUnknownKeys(options, ['at', 'direction', 'tolerance'], 'computeLimit');
-  if (typeof options.at !== 'number' || Number.isNaN(options.at)) {
-    throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'computeLimit', 'Field "at" must be a number or ±Infinity.');
-  }
-  const direction = options.direction ?? 'both';
-  if (direction !== 'both' && direction !== 'left' && direction !== 'right') {
-    throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_OPTION, 'computeLimit', `Invalid direction "${String(direction)}".`);
-  }
-  const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeLimit', 'tolerance') : 1e-6;
-  const fn = toScalarFn(target, 'computeLimit');
-
-  if (options.at === Infinity || options.at === -Infinity) {
-    const val = oneSidedLimit(fn, options.at, 'right', tol);
-    return deepFreeze({
-      exists: val !== null && Number.isFinite(val),
-      value: val,
-      left: val,
-      right: val,
-      at: options.at,
-      direction,
-    });
-  }
-
-  const left = direction === 'right' ? null : oneSidedLimit(fn, options.at, 'left', tol);
-  const right = direction === 'left' ? null : oneSidedLimit(fn, options.at, 'right', tol);
-
-  let value: number | null = null;
-  let exists = false;
-  if (direction === 'left') {
-    value = left;
-    exists = left !== null;
-  } else if (direction === 'right') {
-    value = right;
-    exists = right !== null;
-  } else if (left !== null && right !== null) {
-    if (left === right || (Number.isFinite(left) && Number.isFinite(right) && Math.abs(left - right) <= Math.max(tol, 1e-4))) {
-      value = Number.isFinite(left) ? (left + right) / 2 : left;
-      if (Number.isFinite(value) && Math.abs(value) < 1e-12) value = 0;
-      exists = true;
-    }
-  }
-
-  return deepFreeze({ exists, value, left, right, at: options.at, direction });
-}
-
 export interface LineSpec {
   readonly slope: number;
   readonly intercept: number;
@@ -602,17 +542,23 @@ export interface ComputeSymmetryOptions {
   readonly variable?: string | undefined;
   readonly samples?: number | undefined;
   readonly tolerance?: number | undefined;
+  readonly axis?: number | undefined;
+  readonly center?: Point2D | undefined;
 }
 
 export interface SymmetryResult {
   readonly symmetry: 'even' | 'odd' | 'neither';
   readonly isEven: boolean;
   readonly isOdd: boolean;
+  readonly hasSymmetryAxis: boolean;
+  readonly symmetryAxis: SymmetryAxisInfo | null;
+  readonly hasSymmetryCenter: boolean;
+  readonly symmetryCenter: SymmetryCenterInfo | null;
 }
 
 export function computeSymmetry(target: EvaluableTarget, options: ComputeSymmetryOptions = {}): SymmetryResult {
   assertPlainObject(options, 'computeSymmetry');
-  rejectUnknownKeys(options, ['range', 'variable', 'samples', 'tolerance'], 'computeSymmetry');
+  rejectUnknownKeys(options, ['range', 'variable', 'samples', 'tolerance', 'axis', 'center'], 'computeSymmetry');
   const [min, max] = options.range ? validateRange(options.range, 'computeSymmetry') : ([0.1, 5] as const);
   const samples =
     options.samples !== undefined
@@ -623,45 +569,66 @@ export function computeSymmetry(target: EvaluableTarget, options: ComputeSymmetr
   const resolved = resolveTargetInfo(target, options.variable, 'computeSymmetry');
   const fn = resolved.fn;
   const exactDomain = analyzeExactDomain(target, { variable: resolved.variable, operation: 'computeSymmetry' });
-  if (exactDomain.isExact && exactDomain.domainSet && !isIntervalSetSymmetricAboutZero(exactDomain.domainSet)) {
-    return deepFreeze({ symmetry: 'neither', isEven: false, isOdd: false });
-  }
 
   let even = true;
   let odd = true;
-  let validPairs = 0;
-  const step = (max - min) / samples;
 
-  for (let i = 0; i <= samples; i += 1) {
-    const x = min + i * step;
-    const fp = fn(x);
-    const fm = fn(-x);
-    const pFin = Number.isFinite(fp);
-    const mFin = Number.isFinite(fm);
-    if (pFin !== mFin) {
-      even = false;
-      odd = false;
-      break;
-    }
-    if (!pFin && !mFin) continue;
-    validPairs += 1;
-    if (Math.abs(fp - fm) > tol) even = false;
-    if (Math.abs(fp + fm) > tol) odd = false;
-    if (!even && !odd) break;
-  }
-
-  if (validPairs === 0) {
+  if (exactDomain.isExact && exactDomain.domainSet && !isIntervalSetSymmetricAboutZero(exactDomain.domainSet)) {
     even = false;
     odd = false;
-  } else if (odd) {
-    const y0 = fn(0);
-    if (Number.isFinite(y0) && Math.abs(y0) > tol) {
+  } else {
+    let validPairs = 0;
+    const step = (max - min) / samples;
+
+    for (let i = 0; i <= samples; i += 1) {
+      const x = min + i * step;
+      const fp = fn(x);
+      const fm = fn(-x);
+      const pFin = Number.isFinite(fp);
+      const mFin = Number.isFinite(fm);
+      if (pFin !== mFin) {
+        even = false;
+        odd = false;
+        break;
+      }
+      if (!pFin && !mFin) continue;
+      validPairs += 1;
+      if (Math.abs(fp - fm) > tol) even = false;
+      if (Math.abs(fp + fm) > tol) odd = false;
+      if (!even && !odd) break;
+    }
+
+    if (validPairs === 0) {
+      even = false;
       odd = false;
+    } else if (odd) {
+      const y0 = fn(0);
+      if (Number.isFinite(y0) && Math.abs(y0) > tol) {
+        odd = false;
+      }
     }
   }
 
   const symmetry = even ? 'even' : odd ? 'odd' : 'neither';
-  return deepFreeze({ symmetry, isEven: even, isOdd: odd });
+  const general = analyzeGeneralSymmetry(target, {
+    range: options.range,
+    variable: resolved.variable,
+    tolerance: tol,
+    isEven: even,
+    isOdd: odd,
+    axis: options.axis,
+    center: options.center,
+  });
+
+  return deepFreeze({
+    symmetry,
+    isEven: even,
+    isOdd: odd,
+    hasSymmetryAxis: general.hasSymmetryAxis,
+    symmetryAxis: general.symmetryAxis,
+    hasSymmetryCenter: general.hasSymmetryCenter,
+    symmetryCenter: general.symmetryCenter,
+  });
 }
 
 export interface ComputeSummaryOptions {
@@ -1041,71 +1008,6 @@ export function computeConic(conic: ConicEntity): ConicAnalysisResult {
     eccentricity,
     foci,
     vertices,
-  });
-}
-
-export interface ComputeContinuityOptions {
-  readonly at: number;
-  readonly tolerance?: number | undefined;
-}
-
-export interface ContinuityResult {
-  readonly continuous: boolean;
-  readonly at: number;
-  readonly value: number | null;
-  readonly leftLimit: number | null;
-  readonly rightLimit: number | null;
-  readonly discontinuityType: 'none' | 'removable' | 'jump' | 'infinite' | 'missing';
-}
-
-export function computeContinuity(target: EvaluableTarget, options: ComputeContinuityOptions): ContinuityResult {
-  assertPlainObject(options, 'computeContinuity');
-  rejectUnknownKeys(options, ['at', 'tolerance'], 'computeContinuity');
-  const at = validateFinite(options.at, 'computeContinuity', 'at');
-  const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeContinuity', 'tolerance') : 1e-5;
-  const fn = toScalarFn(target, 'computeContinuity');
-
-  const rawVal = fn(at);
-  const value = Number.isFinite(rawVal) ? rawVal : null;
-  const lim = computeLimit(fn, { at, tolerance: tol });
-
-  if (lim.left === Infinity || lim.left === -Infinity || lim.right === Infinity || lim.right === -Infinity) {
-    return deepFreeze({
-      continuous: false,
-      at,
-      value,
-      leftLimit: lim.left,
-      rightLimit: lim.right,
-      discontinuityType: 'infinite',
-    });
-  }
-  if (!lim.exists || lim.value === null) {
-    return deepFreeze({
-      continuous: false,
-      at,
-      value,
-      leftLimit: lim.left,
-      rightLimit: lim.right,
-      discontinuityType: lim.left !== null && lim.right !== null ? 'jump' : 'missing',
-    });
-  }
-  if (value === null || Math.abs(value - lim.value) > tol) {
-    return deepFreeze({
-      continuous: false,
-      at,
-      value,
-      leftLimit: lim.left,
-      rightLimit: lim.right,
-      discontinuityType: 'removable',
-    });
-  }
-  return deepFreeze({
-    continuous: true,
-    at,
-    value,
-    leftLimit: lim.left,
-    rightLimit: lim.right,
-    discontinuityType: 'none',
   });
 }
 
@@ -1671,6 +1573,7 @@ export function computeParametricAnalysis(
 
 export interface ComputeSolidOptions {
   readonly range: readonly [number, number];
+  readonly second?: EvaluableTarget | undefined;
   readonly axis?: 'x' | 'y' | undefined;
   readonly steps?: number | undefined;
   readonly signal?: AbortSignalLike | undefined;
@@ -1684,7 +1587,7 @@ export interface SolidResult {
 
 export function computeSolid(target: EvaluableTarget, options: ComputeSolidOptions): SolidResult {
   assertPlainObject(options, 'computeSolid');
-  rejectUnknownKeys(options, ['range', 'axis', 'steps', 'signal'], 'computeSolid');
+  rejectUnknownKeys(options, ['range', 'second', 'axis', 'steps', 'signal'], 'computeSolid');
   checkAborted(options.signal, 'computeSolid');
   const [a, b] = validateRange(options.range, 'computeSolid');
   const axis = options.axis ?? 'x';
@@ -1692,12 +1595,40 @@ export function computeSolid(target: EvaluableTarget, options: ComputeSolidOptio
     throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_OPTION, 'computeSolid', `Axis must be "x" or "y".`);
   }
   const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeSolid', 'steps'))) : 400;
+  enforceLimit(steps, MAX_STEPS, 'computeSolid', 'steps');
   const fn = toScalarFn(target, 'computeSolid');
+  const g = options.second !== undefined ? toScalarFn(options.second, 'computeSolid') : null;
 
   const volume =
     axis === 'x'
-      ? Math.PI * simpsonComposite((x) => { const y = fn(x); return y * y; }, a, b, steps, options.signal, 'computeSolid')
-      : 2 * Math.PI * simpsonComposite((x) => Math.abs(x * fn(x)), a, b, steps, options.signal, 'computeSolid');
+      ? Math.PI *
+        simpsonComposite(
+          (x) => {
+            const y1 = fn(x);
+            if (!g) return y1 * y1;
+            const y2 = g(x);
+            return Math.abs(y1 * y1 - y2 * y2);
+          },
+          a,
+          b,
+          steps,
+          options.signal,
+          'computeSolid',
+        )
+      : 2 *
+        Math.PI *
+        simpsonComposite(
+          (x) => {
+            const y1 = fn(x);
+            const diff = g ? y1 - g(x) : y1;
+            return Math.abs(x * diff);
+          },
+          a,
+          b,
+          steps,
+          options.signal,
+          'computeSolid',
+        );
 
   return deepFreeze({ volume, axis, range: [a, b] as const });
 }
@@ -1844,32 +1775,54 @@ export function computeTaylor(target: EvaluableTarget, options: ComputeTaylorOpt
   rejectUnknownKeys(options, ['at', 'degree'], 'computeTaylor');
   const x0 = options.at !== undefined ? validateFinite(options.at, 'computeTaylor', 'at') : 0;
   const degree = options.degree !== undefined ? Math.max(0, Math.min(8, Math.round(validateFinite(options.degree, 'computeTaylor', 'degree')))) : 4;
-  const fn = toScalarFn(target, 'computeTaylor');
+  const resolved = resolveTargetInfo(target, undefined, 'computeTaylor');
+  const fn = resolved.fn;
 
-  // Compute k-th derivative at x0 using central finite differences on a complex/stencil grid
-  // Using binomial finite difference of order k with step h tailored for numerical stability
+  // Use exact symbolic derivatives when AST is available, falling back to finite differences
   const coeffs: number[] = [];
   let fact = 1;
+  let curAst = resolved.ast;
+  let symOk = curAst !== null;
+
   for (let k = 0; k <= degree; k += 1) {
     if (k > 0) fact *= k;
-    let dk: number;
-    if (k === 0) {
-      dk = fn(x0);
-    } else if (k === 1) {
-      dk = deriv1(fn, x0, 1e-5);
-    } else if (k === 2) {
-      dk = deriv2(fn, x0, 1e-4);
-    } else {
-      // Central k-th finite difference with step h = 10^(-6/(k+2))
-      const h = Math.pow(10, -4.5 / k);
-      let sum = 0;
-      let binom = 1;
-      for (let j = 0; j <= k; j += 1) {
-        if (j > 0) binom = (binom * (k - j + 1)) / j;
-        const sign = j % 2 === 0 ? 1 : -1;
-        sum += sign * binom * fn(x0 + (k / 2 - j) * h);
+    let dk = Number.NaN;
+
+    if (symOk && curAst !== null) {
+      if (k > 0) {
+        curAst = trySymbolicDerivativeAst(curAst, resolved.variable, 1);
+        if (curAst === null) symOk = false;
       }
-      dk = sum / Math.pow(h, k);
+      if (symOk && curAst !== null) {
+        try {
+          const val = evaluateAst(curAst, { [resolved.variable]: x0 });
+          if (Number.isFinite(val)) {
+            dk = Math.abs(val) < 1e-13 ? 0 : val;
+          }
+        } catch {
+          symOk = false;
+        }
+      }
+    }
+
+    if (!Number.isFinite(dk)) {
+      if (k === 0) {
+        dk = fn(x0);
+      } else if (k === 1) {
+        dk = deriv1(fn, x0, 1e-5);
+      } else if (k === 2) {
+        dk = deriv2(fn, x0, 1e-4);
+      } else {
+        const h = Math.pow(10, -4.5 / k);
+        let sum = 0;
+        let binom = 1;
+        for (let j = 0; j <= k; j += 1) {
+          if (j > 0) binom = (binom * (k - j + 1)) / j;
+          const sign = j % 2 === 0 ? 1 : -1;
+          sum += sign * binom * fn(x0 + (k / 2 - j) * h);
+        }
+        dk = sum / Math.pow(h, k);
+      }
     }
     coeffs.push(dk / fact);
   }
@@ -1895,19 +1848,24 @@ export function computeTaylor(target: EvaluableTarget, options: ComputeTaylorOpt
 
 export interface VariationInterval {
   readonly range: readonly [number, number];
-  readonly derivativeSign: '+' | '-' | '0';
-  readonly trend: 'increasing' | 'decreasing' | 'constant';
+  readonly derivativeSign: '+' | '-' | '0' | 'undef';
+  readonly trend: 'increasing' | 'decreasing' | 'constant' | 'undefined';
+  readonly inDomain?: boolean | undefined;
 }
 
 export interface VariationPoint {
   readonly x: number;
   readonly y: number | null;
+  readonly leftLimit?: number | null | undefined;
+  readonly rightLimit?: number | null | undefined;
   readonly derivative: number | null;
   readonly kind: 'boundary' | 'extremum' | 'stationary' | 'discontinuity';
+  readonly doubleBar?: boolean | undefined;
 }
 
 export interface ComputeVariationTableOptions {
-  readonly range: readonly [number, number];
+  readonly range?: readonly [number, number] | undefined;
+  readonly variable?: string | undefined;
   readonly samples?: number | undefined;
   readonly signal?: AbortSignalLike | undefined;
 }
@@ -1916,31 +1874,187 @@ export interface VariationTableResult {
   readonly range: readonly [number, number];
   readonly points: readonly VariationPoint[];
   readonly intervals: readonly VariationInterval[];
+  readonly derivativeExpr?: string | null | undefined;
+  readonly domain?: IntervalSetEntity | undefined;
+  readonly excludedPoints?: readonly number[] | undefined;
+}
+
+function validateVariationRange(
+  range: readonly [number, number] | undefined,
+  operation: string,
+): readonly [number, number] {
+  if (range === undefined) return [-Infinity, Infinity] as const;
+  if (!Array.isArray(range) || range.length !== 2 || typeof range[0] !== 'number' || typeof range[1] !== 'number') {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.INVALID_INPUT,
+      operation,
+      'Field "range" must be a [min, max] numeric tuple (may include ±Infinity).',
+    );
+  }
+  const [a, b] = range;
+  if (Number.isNaN(a) || Number.isNaN(b) || a >= b) {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.INVALID_INPUT,
+      operation,
+      'Range requires min < max.',
+    );
+  }
+  return [Object.is(a, -0) ? 0 : a, Object.is(b, -0) ? 0 : b] as const;
 }
 
 export function computeVariationTable(
   target: EvaluableTarget,
-  options: ComputeVariationTableOptions,
+  options: ComputeVariationTableOptions = {},
 ): VariationTableResult {
   assertPlainObject(options, 'computeVariationTable');
-  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeVariationTable');
+  rejectUnknownKeys(options, ['range', 'variable', 'samples', 'signal'], 'computeVariationTable');
   checkAborted(options.signal, 'computeVariationTable');
-  const [a, b] = validateRange(options.range, 'computeVariationTable');
-  const samples = options.samples !== undefined ? Math.max(40, Math.round(validateFinite(options.samples, 'computeVariationTable', 'samples'))) : 300;
-  const fn = toScalarFn(target, 'computeVariationTable');
 
-  const d1 = (x: number) => deriv1(fn, x);
-  const critXs = findRootsInRange(d1, a, b, samples, 1e-6, options.signal, 'computeVariationTable')
-    .filter((x) => x > a + 1e-5 && x < b - 1e-5);
+  const [a, b] = validateVariationRange(options.range, 'computeVariationTable');
+  const samples =
+    options.samples !== undefined
+      ? Math.max(40, Math.round(validateFinite(options.samples, 'computeVariationTable', 'samples')))
+      : 300;
+  const resolved = resolveTargetInfo(target, options.variable, 'computeVariationTable');
+  const fn = resolved.fn;
+  const exactDom = analyzeExactDomain(target, {
+    variable: resolved.variable,
+    operation: 'computeVariationTable',
+  });
 
-  const allXs = [a, ...critXs, b];
+  const symD1Ast = resolved.ast ? trySymbolicDerivativeAst(resolved.ast, resolved.variable, 1) : null;
+  const derivativeExpr = symD1Ast ? formatAstExpr(symD1Ast) : null;
+  const symD1Compiled = derivativeExpr ? compileExpression(derivativeExpr) : null;
+  const d1 = symD1Compiled
+    ? (x: number) => {
+        const v = symD1Compiled({ [resolved.variable]: x });
+        return Number.isFinite(v) ? v : deriv1(fn, x);
+      }
+    : (x: number) => deriv1(fn, x);
+
+  const inDomainFn = (x: number): boolean => {
+    if (!Number.isFinite(x)) return false;
+    if (exactDom.isExact && exactDom.domainSet) {
+      return exactDom.domainSet.contains(x);
+    }
+    return Number.isFinite(fn(x));
+  };
+
+  // Clip domain intervals to [a, b]
+  const rangeInterval: readonly RealInterval[] = [
+    { start: a, end: b, startOpen: !Number.isFinite(a), endOpen: !Number.isFinite(b) },
+  ];
+  const activeIvs =
+    exactDom.isExact && exactDom.domainSet
+      ? intersectIntervals(exactDom.domainSet.intervals, rangeInterval)
+      : rangeInterval;
+
+  // Collect breakpoints: a, b, domain boundary points inside (a, b), excluded poles inside (a, b), critical points inside active intervals
+  const rawXs: number[] = [a, b];
+  const excludedInRange: number[] = [];
+
+  for (const ex of exactDom.exactExcludedPoints) {
+    if (ex.value > a + 1e-8 && ex.value < b - 1e-8) {
+      rawXs.push(ex.value);
+      excludedInRange.push(ex.value);
+    }
+  }
+  for (const iv of activeIvs) {
+    if (Number.isFinite(iv.start) && iv.start > a + 1e-8 && iv.start < b - 1e-8) {
+      rawXs.push(iv.start);
+    }
+    if (Number.isFinite(iv.end) && iv.end > a + 1e-8 && iv.end < b - 1e-8) {
+      rawXs.push(iv.end);
+    }
+  }
+
+  let solvedSymbolicCrits = false;
+  if (derivativeExpr) {
+    try {
+      const eqRes = solveEquation(`${derivativeExpr} = 0`, {
+        variable: resolved.variable,
+        signal: options.signal,
+      });
+      if (eqRes.equationType !== 'general' && eqRes.status !== 'infinite') {
+        solvedSymbolicCrits = true;
+        for (const sol of eqRes.solutions) {
+          if (sol.value > a + 1e-7 && sol.value < b - 1e-7 && inDomainFn(sol.value)) {
+            rawXs.push(sol.value);
+          }
+        }
+      }
+    } catch {
+      solvedSymbolicCrits = false;
+    }
+  }
+
+  if (!solvedSymbolicCrits) {
+    for (const iv of activeIvs) {
+      const scanLo = Number.isFinite(iv.start) ? iv.start : Math.max(-50, Number.isFinite(iv.end) ? iv.end - 40 : -50);
+      const scanHi = Number.isFinite(iv.end) ? iv.end : Math.min(50, Number.isFinite(iv.start) ? iv.start + 40 : 50);
+      if (scanHi - scanLo > 1e-6) {
+        const crits = findRootsInRange(d1, scanLo, scanHi, samples, 1e-6, options.signal, 'computeVariationTable');
+        for (const c of crits) {
+          if (c > a + 1e-7 && c < b - 1e-7 && inDomainFn(c)) rawXs.push(c);
+        }
+      }
+    }
+  }
+
+  rawXs.sort((u, v) => u - v);
+  const allXs: number[] = [];
+  for (const x of rawXs) {
+    const clean = x === -Infinity || x === Infinity ? x : Math.abs(x) < 1e-11 ? 0 : x;
+    if (allXs.every((prev) => prev !== clean && (!Number.isFinite(prev) || !Number.isFinite(clean) || Math.abs(prev - clean) > 1e-6))) {
+      allXs.push(clean);
+    }
+  }
+
   const points: VariationPoint[] = allXs.map((x, idx) => {
-    const yRaw = fn(x);
-    const y = Number.isFinite(yRaw) ? yRaw : null;
-    const dRaw = d1(x);
-    const derivative = Number.isFinite(dRaw) ? (Math.abs(dRaw) < 1e-6 ? 0 : dRaw) : null;
-    let kind: VariationPoint['kind'] = idx === 0 || idx === allXs.length - 1 ? 'boundary' : 'stationary';
-    if (y === null) {
+    if (x === -Infinity || x === Infinity) {
+      const lim = computeLimit(fn, { at: x });
+      const y = lim.value;
+      return {
+        x,
+        y,
+        leftLimit: x === Infinity ? y : null,
+        rightLimit: x === -Infinity ? y : null,
+        derivative: null,
+        kind: 'boundary',
+        doubleBar: false,
+      };
+    }
+
+    const inDom = inDomainFn(x);
+    const yRaw = inDom ? fn(x) : Number.NaN;
+    const y = Number.isFinite(yRaw) ? (Math.abs(yRaw) < 1e-12 ? 0 : yRaw) : null;
+    const dRaw = inDom ? d1(x) : Number.NaN;
+    const hCheck = 1e-5;
+    const dlRaw = (fn(x) - fn(x - hCheck)) / hCheck;
+    const drRaw = (fn(x + hCheck) - fn(x)) / hCheck;
+    const hasCorner =
+      inDom &&
+      y !== null &&
+      Number.isFinite(dlRaw) &&
+      Number.isFinite(drRaw) &&
+      Math.abs(dlRaw - drRaw) > 1e-2;
+    const derivative =
+      !inDom || hasCorner || !Number.isFinite(dRaw) ? null : Math.abs(dRaw) < 1e-6 ? 0 : dRaw;
+
+    const isPole = excludedInRange.some((ex) => Math.abs(ex - x) <= 1e-6) || (!inDom && idx > 0 && idx < allXs.length - 1);
+    const leftLim =
+      isPole || y === null || (idx > 0 && !inDomainFn(x - 1e-3))
+        ? computeLimit(fn, { at: x, direction: 'left', tolerance: 1e-6 }).left
+        : null;
+    const rightLim =
+      isPole || y === null || (idx < allXs.length - 1 && !inDomainFn(x + 1e-3))
+        ? computeLimit(fn, { at: x, direction: 'right', tolerance: 1e-6 }).right
+        : null;
+    const doubleBar = y === null || isPole;
+
+    let kind: VariationPoint['kind'] =
+      idx === 0 || idx === allXs.length - 1 ? 'boundary' : 'stationary';
+    if (doubleBar) {
       kind = 'discontinuity';
     } else if (kind === 'stationary') {
       const dl = d1(x - 1e-3);
@@ -1949,24 +2063,60 @@ export function computeVariationTable(
         kind = 'extremum';
       }
     }
-    return { x, y, derivative, kind };
+
+    return {
+      x,
+      y,
+      ...(leftLim !== null ? { leftLimit: leftLim } : {}),
+      ...(rightLim !== null ? { rightLimit: rightLim } : {}),
+      derivative,
+      kind,
+      doubleBar,
+    };
   });
 
   const intervals: VariationInterval[] = [];
   for (let i = 0; i < allXs.length - 1; i += 1) {
     const x0 = allXs[i]!;
     const x1 = allXs[i + 1]!;
-    const mid = 0.5 * (x0 + x1);
+    const mid =
+      x0 === -Infinity && x1 === Infinity
+        ? 0
+        : x0 === -Infinity
+          ? x1 - 1
+          : x1 === Infinity
+            ? x0 + 1
+            : 0.5 * (x0 + x1);
+    const intervalInDom = inDomainFn(mid);
+    if (!intervalInDom) {
+      intervals.push({
+        range: [x0, x1] as const,
+        derivativeSign: 'undef',
+        trend: 'undefined',
+        inDomain: false,
+      });
+      continue;
+    }
     const d = d1(mid);
-    const derivativeSign = Math.abs(d) < 1e-7 ? '0' : d > 0 ? '+' : '-';
-    const trend = derivativeSign === '+' ? 'increasing' : derivativeSign === '-' ? 'decreasing' : 'constant';
-    intervals.push({ range: [x0, x1] as const, derivativeSign, trend });
+    const derivativeSign = !Number.isFinite(d) ? 'undef' : Math.abs(d) < 1e-7 ? '0' : d > 0 ? '+' : '-';
+    const trend =
+      derivativeSign === '+'
+        ? 'increasing'
+        : derivativeSign === '-'
+          ? 'decreasing'
+          : derivativeSign === '0'
+            ? 'constant'
+            : 'undefined';
+    intervals.push({ range: [x0, x1] as const, derivativeSign, trend, inDomain: true });
   }
 
   return deepFreeze({
     range: [a, b] as const,
     points,
     intervals,
+    derivativeExpr,
+    ...(exactDom.domainSet ? { domain: exactDom.domainSet } : {}),
+    excludedPoints: excludedInRange,
   });
 }
 
@@ -2078,3 +2228,10 @@ export function solveOde(rhs: OdeRhs, options: SolveOdeOptions): OdeResult {
     steps,
   });
 }
+
+export {
+  computeAntiderivative,
+  deriveAntiderivative,
+  computeCrossSectionVolume,
+  solveIntegralEquation,
+} from './integral-analysis.js';

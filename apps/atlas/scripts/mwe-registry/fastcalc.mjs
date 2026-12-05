@@ -314,16 +314,17 @@ return {
 };`,
   },
   computeSymmetry: {
-    title: 'Xét tính chẵn, tính lẻ của hàm số (computeSymmetry)',
-    summary: 'Kiểm tra tính đối xứng qua 0 của tập xác định giải tích và đối chiếu f(-x) = ±f(x) để phân loại chính xác even, odd hoặc neither.',
+    title: 'Xét tính chẵn, lẻ, trục đối xứng x = x₀ & tâm đối xứng I(x₀, y₀)',
+    summary: 'Kiểm tra tính đối xứng qua 0 của TXĐ, phân loại even/odd/neither và tự động tìm trục đối xứng x = x₀ (parabol, GTTĐ, lượng giác) hoặc tâm đối xứng I(x₀, y₀) bất kì (bậc 3, phân thức nhất biến/bậc 2/1).',
     signature: 'computeSymmetry(target: EvaluableTarget, options?: ComputeSymmetryOptions): SymmetryResult',
     exampleCode: `import { computeSymmetry } from 'fastcalc';
 
 return {
-  cubic: computeSymmetry('x^3 - 5*x').symmetry,
-  semi: computeSymmetry('sqrt(4 - x^2)', { range: [0.1, 1.9] }).symmetry,
-  sqrtX: computeSymmetry('sqrt(x)').symmetry,
-  shiftedSin: computeSymmetry('sin(x) + 1').symmetry,
+  cubicOdd: computeSymmetry('x^3 - 5*x').symmetry,
+  paraAxis: computeSymmetry('x^2 - 4*x + 5').symmetryAxis?.equation,
+  cubicCenter: computeSymmetry('x^3 - 3*x^2 + 2').symmetryCenter?.notation,
+  homoCenter: computeSymmetry('(2*x + 1)/(x - 1)').symmetryCenter?.notation,
+  semiAxis: computeSymmetry('sqrt(4 - (x - 1)^2)').symmetryAxis?.equation,
 };`,
   },
   computeInverse: {
@@ -520,4 +521,302 @@ return {
   infSum: infGp.infiniteSum?.exact,
 };`,
   },
+  computeDerivative: {
+    title: 'Đạo hàm symbolic f\'(x) & đạo hàm cấp cao f^(n)(x)',
+    summary: 'Tính đạo hàm symbolic (AST + rút gọn phân thức GCD) cho đa thức, phân thức, lượng giác, mũ/lôgarit, căn thức đến cấp 20 (hoặc sai phân số cho callback đến cấp 8), xuất expr, LaTeX, giá trị chính xác tại x₀ và FunctionEntity đạo hàm.',
+    signature: 'computeDerivative(target: EvaluableTarget, options?: ComputeDerivativeOptions): DerivativeResult',
+    exampleCode: `import { computeDerivative } from 'fastcalc';
+
+const d1 = computeDerivative('(2*x + 1)/(x - 1)', { at: 3 });
+const dSin = computeDerivative('sin(2*x)', { at: 0 });
+const d5 = computeDerivative('x^5 - 2*x^3', { order: 3, at: 2 });
+return {
+  ratDerivExpr: d1.expr,
+  ratDerivAt3: d1.exactValue?.exact,
+  sinDerivExpr: dSin.expr,
+  sinDerivAt0: dSin.value,
+  order3At2: d5.exactValue?.exact,
+};`,
+  },
+  deriveDerivative: {
+    title: 'Sinh thực thể hàm đạo hàm FunctionEntity f^(n)(x)',
+    summary: 'Tạo thực thể FunctionEntity bất biến biểu diễn đạo hàm cấp n của hàm số/biểu thức (giữ công thức symbolic khi có AST) và đăng ký tùy chọn vào FastCalcContext.',
+    signature: 'deriveDerivative(target: EvaluableTarget, options?: DeriveDerivativeOptions): FunctionEntity',
+    exampleCode: `import { deriveDerivative, computeSolutionsAt } from 'fastcalc';
+
+const fPrime = deriveDerivative('x^3 - 3*x + 1');
+return {
+  derivativeExpr: fPrime.expr,
+  atTwo: fPrime.evaluate(2),
+  criticalPoints: computeSolutionsAt(fPrime, { range: [-3, 3] }),
+};`,
+  },
+  computeDifferential: {
+    title: 'Vi phân dy = f\'(x)dx & xấp xỉ tuyến tính L(x)',
+    summary: 'Tính công thức vi phân symbolic dy = f\'(x)dx, giá trị vi phân tại (x₀, dx), phương trình xấp xỉ tuyến tính L(x) = f(x₀) + f\'(x₀)(x - x₀), sai số xấp xỉ và giá trị phân số chính xác.',
+    signature: 'computeDifferential(target: EvaluableTarget, options?: ComputeDifferentialOptions): DifferentialResult',
+    exampleCode: `import { computeDifferential } from 'fastcalc';
+
+const diff = computeDifferential('sqrt(x)', { at: 4, dx: 0.1 });
+return {
+  differentialExpr: diff.differentialExpr,
+  exactSlope: diff.exactSlope?.exact,
+  exactDy: diff.exactDifferential?.exact,
+  linearExpr: diff.linearExpr,
+  approxSqrt41: diff.linearApproximation,
+  actualSqrt41: diff.actualValue,
+  error: diff.approximationError,
+};`,
+  },
+  solveTangentLines: {
+    title: 'Giải các bài toán tiếp tuyến đồ thị (qua điểm, hệ số góc k, song song, vuông góc)',
+    summary: 'Tìm tất cả phương trình tiếp tuyến của y = f(x) tại x₀ (at), tại tung độ y₀ (atY), biết hệ số góc k (slope), song song đường thẳng d (tự loại tiếp tuyến trùng d), vuông góc d, hoặc đi qua điểm A(xₐ, yₐ) ngoài đồ thị.',
+    signature: 'solveTangentLines(target: EvaluableTarget, options: SolveTangentLinesOptions): TangentLinesResult',
+    exampleCode: `import { solveTangentLines } from 'fastcalc';
+
+const throughA = solveTangentLines('x^2', { through: [0, -4] });
+const parallel = solveTangentLines('x^3', { parallelTo: 'y = 3*x - 2' });
+const bySlope = solveTangentLines('x^3 - 3*x^2 + 2', { slope: 9 });
+return {
+  throughZeroNeg4: throughA.tangents.map((t) => t.equation),
+  parallelExcludedCoincident: parallel.excludedCoincidentCount,
+  parallelTangents: parallel.tangents.map((t) => t.equation),
+  slope9Equations: bySlope.tangents.map((t) => t.equation),
+};`,
+  },
+  computeVariationTable: {
+    title: 'Lập Bảng biến thiên đầy đủ trên R hoặc đoạn [a, b] (kể cả ±∞ & cột tiệm cận ||)',
+    summary: 'Phân tích tập xác định, điểm tới hạn symbolic, khoảng đơn điệu, cực trị, giới hạn tại ±∞ và cột gián đoạn tiệm cận đứng (doubleBar || kèm giới hạn trái/phải) trên toàn trục thực hoặc đoạn [a, b].',
+    signature: 'computeVariationTable(target: EvaluableTarget, options?: ComputeVariationTableOptions): VariationTableResult',
+    exampleCode: `import { computeVariationTable } from 'fastcalc';
+
+const cubic = computeVariationTable('x^3 - 3*x + 1');
+const homo = computeVariationTable('(2*x + 1)/(x - 1)');
+return {
+  cubicPoints: cubic.points.map((p) => ({ x: p.x, y: p.y, kind: p.kind })),
+  cubicTrends: cubic.intervals.map((iv) => iv.trend),
+  homoPole: homo.points[1],
+  homoSigns: homo.intervals.map((iv) => iv.derivativeSign),
+};`,
+  },
+  buildVariationModel: {
+    title: 'Dựng mô hình Bảng biến thiên chuẩn SGK (cột ||, ±∞, Markdown & LaTeX)',
+    summary: 'Chuyển kết quả khảo sát biến thiên hoặc hàm số thành mô hình Bảng biến thiên bất biến hỗ trợ ±∞, cột gián đoạn ||, dòng dấu y\', chiều biến thiên và định dạng Markdown/LaTeX.',
+    signature: 'buildVariationModel(targetOrTable: VariationTableResult | EvaluableTarget, range?: readonly [number, number]): VariationModel',
+    exampleCode: `import { buildVariationModel } from 'fastcalc';
+
+const model = buildVariationModel('(2*x + 1)/(x - 1)');
+return {
+  xValues: model.xValues,
+  derivativeSigns: model.derivativeSigns,
+  yValues: model.yValues,
+  doubleBarIndices: model.doubleBarIndices,
+  markdown: model.markdown,
+};`,
+  },
+  solveParametricCalculus: {
+    title: 'Biện luận giải tích bài toán giải tích chứa tham số m (ra tập khoảng liên tục)',
+    summary: 'Tìm tập giá trị liên tục chính xác của tham số m (IntervalSetEntity) cho đơn điệu trên R hoặc K, số cực trị / điều kiện Vi-ét nghiệm f\'(x)=0, và biện luận số nghiệm phương trình f(x) = g(m).',
+    signature: 'solveParametricCalculus(target: string | ParametricCalculusSpec, options?: SolveParametricCalculusOptions): ParametricCalculusResult',
+    exampleCode: `import { solveParametricCalculus } from 'fastcalc';
+
+const monoR = solveParametricCalculus('(1/3)*x^3 - m*x^2 + (m + 2)*x', {
+  mode: 'monotonicity',
+  direction: 'increasing',
+});
+const vieta = solveParametricCalculus('x^3 - 3*m*x^2 + 3*(m^2 - 1)*x', {
+  mode: 'extremum',
+  extremumCondition: 'x1 > 0, x2 > 0',
+});
+const roots3 = solveParametricCalculus('x^3 - 3*x = m', {
+  mode: 'root-count',
+  rootCount: 3,
+});
+return {
+  monoR: monoR.notation,
+  vietaPositive: vieta.notation,
+  threeRoots: roots3.notation,
+  allRootCases: roots3.cases.map((c) => ({ count: c.count, m: c.notation })),
+};`,
+  },
+  computeAntiderivative: {
+    title: 'Tìm nguyên hàm bất định symbolic ∫ f(x)dx = F(x) + C (hoặc họ số)',
+    summary: 'Tính nguyên hàm symbolic qua bảng cơ bản, đổi biến u-substitution, từng phần IBP (lũy thừa·eˣ/lượng giác/ln), phân thức hữu tỉ hệ số phân số, hạ bậc lượng giác, kèm kiểm chứng đạo hàm F\'(x) = f(x), hằng số C từ F(x₀)=y₀ và fallback tích lũy số.',
+    signature: 'computeAntiderivative(target: EvaluableTarget, options?: ComputeAntiderivativeOptions): AntiderivativeResult',
+    exampleCode: `import { computeAntiderivative } from 'fastcalc';
+
+const poly = computeAntiderivative('3*x^2 - 4*x + 5');
+const rat = computeAntiderivative('(2*x + 3)/(x^2 - 3*x + 2)');
+const ibp = computeAntiderivative('x * exp(x)');
+const ivp = computeAntiderivative('3*x^2 - 2', { at: { x: 1, y: 5 } });
+return {
+  polyGeneral: poly.generalExpr,
+  ratExpr: rat.expr,
+  ibpExpr: ibp.expr,
+  particularConstant: ivp.exactConstant?.exact,
+  particularAt2: ivp.evaluate(2),
+};`,
+  },
+  deriveAntiderivative: {
+    title: 'Sinh thực thể hàm nguyên hàm FunctionEntity F(x)',
+    summary: 'Tạo thực thể FunctionEntity bất biến biểu diễn nguyên hàm F(x) thỏa mãn hằng số C hoặc điều kiện đầu F(x₀)=y₀ (tự fallback sang tích lũy Simpson khi hàm không có nguyên hàm sơ cấp).',
+    signature: 'deriveAntiderivative(target: EvaluableTarget, options?: DeriveAntiderivativeOptions): FunctionEntity',
+    exampleCode: `import { deriveAntiderivative } from 'fastcalc';
+
+const F = deriveAntiderivative('cos(x)', { at: [0, 2] });
+const G = deriveAntiderivative('exp(-x^2)', { at: { x: 0, y: 0 }, steps: 200 });
+return {
+  expr: F.expr,
+  fAtPiOver2: F.evaluate(Math.PI / 2),
+  gaussianAt1: Number(G.evaluate(1).toFixed(5)),
+};`,
+  },
+  computeSolid: {
+    title: 'Thể tích khối tròn xoay (1 đường cong hoặc giữa 2 đường cong)',
+    summary: 'Tính thể tích khối tròn xoay sinh bởi hình phẳng giới hạn bởi y = f(x) (và tùy chọn đường cong thứ hai y = g(x) theo phương pháp vòng đệm/vỏ trụ) khi quay quanh trục Ox hoặc Oy.',
+    signature: 'computeSolid(fn: EvaluableTarget, options: { range: [number, number]; axis?: "x" | "y"; second?: EvaluableTarget; steps?: number }): SolidResult',
+    exampleCode: `import { computeSolid } from 'fastcalc';
+
+const cone = computeSolid('0.5*x', { range: [0, 4], axis: 'x' });
+const washer = computeSolid('x', { second: 'x^2', range: [0, 1], axis: 'x' });
+const shell = computeSolid('x', { second: 'x^2', range: [0, 1], axis: 'y' });
+return {
+  coneVolume: Number(cone.volume.toFixed(4)),
+  washerOx: Number(washer.volume.toFixed(4)),
+  shellOy: Number(shell.volume.toFixed(4)),
+};`,
+  },
+  computeCrossSectionVolume: {
+    title: 'Thể tích vật thể có thiết diện S(x) vuông góc trục Ox',
+    summary: 'Tính V = ∫ₐᵇ S(x) dx với S(x) cho trực tiếp hoặc dựng tự động từ cạnh/đường kính/bán kính cho thiết diện hình vuông, tam giác đều, nửa hình tròn và hình tròn.',
+    signature: 'computeCrossSectionVolume(target: EvaluableTarget, options: ComputeCrossSectionVolumeOptions): CrossSectionVolumeResult',
+    exampleCode: `import { computeCrossSectionVolume } from 'fastcalc';
+
+const raw = computeCrossSectionVolume('4 - x^2', { range: [-2, 2] });
+const squareSec = computeCrossSectionVolume('sqrt(1 - x^2)', { range: [-1, 1], shape: 'square' });
+const triSec = computeCrossSectionVolume('2', { range: [0, 3], shape: 'equilateral-triangle' });
+return {
+  rawVolume: Number(raw.volume.toFixed(4)),
+  squareVolume: Number(squareSec.volume.toFixed(4)),
+  equilateralTriVolume: Number(triSec.volume.toFixed(4)),
+};`,
+  },
+  solveIntegralEquation: {
+    title: 'Giải bài toán hàm ẩn tích phân & phương trình vi phân Lớp 12',
+    summary: 'Khôi phục f(x) symbolic hoặc RK4 từ bài toán giá trị ban đầu (IVP), phương trình vi phân tuyến tính cấp 1 (nhân tử tích phân / quy tắc nhân), tách biến, phương trình Fredholm chứa tham số tích phân, Volterra đạo hàm cận biến và phương trình hàm đối xứng.',
+    signature: 'solveIntegralEquation(specOrEquation: string | SolveIntegralEquationSpec, options?: SolveIntegralEquationOptions): IntegralEquationResult',
+    exampleCode: `import { solveIntegralEquation } from 'fastcalc';
+
+const linear = solveIntegralEquation("x*f'(x) + f(x) = 3*x^2", { at: [1, 2], evaluateAt: 2 });
+const fredholm = solveIntegralEquation('f(x) = x + integral(t*f(t), t, 0, 1)', { evaluateAt: 3, integralRange: [0, 3] });
+const volterra = solveIntegralEquation('integral(f(t), t, 0, x) = x^3 + 2*x', { evaluateAt: 2 });
+const sym = solveIntegralEquation('f(x) + 2*f(-x) = 3*x^2 + x', { evaluateAt: 3 });
+return {
+  linearExpr: linear.expr,
+  linearAt2: linear.evaluatedAt,
+  fredholmConst: fredholm.constantValue,
+  fredholmIntegral: fredholm.integralValue,
+  volterraExpr: volterra.expr,
+  symExpr: sym.expr,
+};`,
+  },
+  computeSequenceLimit: {
+    title: 'Tính giới hạn dãy số lim(n→∞) uₙ theo ngữ nghĩa rời rạc n ∈ ℕ',
+    summary: 'Giải chính xác giới hạn dãy phân thức hữu tỉ, hiệu căn thức liên hợp, tỉ số hàm mũ chủ đạo, dạng Euler (1 + a/n)^(bn), CSC/CSN, dãy đan dấu (-1)ⁿ / sin(kπn), hệ thức truy hồi và định lí kẹp.',
+    signature: 'computeSequenceLimit(target: SequenceTarget, options?: ComputeSequenceLimitOptions): SequenceLimitResult',
+    exampleCode: `import { computeSequenceLimit, createSequence } from 'fastcalc';
+
+const rat = computeSequenceLimit('(2*n^2 + 3*n - 1)/(5*n^2 + 4)');
+const rad = computeSequenceLimit('sqrt(n^2 + 3*n) - n');
+const exp = computeSequenceLimit('(3^n + 2*4^n)/(4^(n + 1) - 5*2^n)');
+const euler = computeSequenceLimit('(1 + 2/n)^(3*n)');
+const rec = createSequence({ recurrence: '0.5*u + 3', initial: [0] });
+const osc = computeSequenceLimit('(-1)^n');
+return {
+  ratExact: rat.exactValue?.exact,
+  radValue: rad.value,
+  expExact: exp.exactValue?.exact,
+  eulerApprox: Number(euler.value?.toFixed(4)),
+  recLimit: computeSequenceLimit(rec).value,
+  oscStatus: osc.status,
+};`,
+  },
+  computeLimit: {
+    title: 'Tính giới hạn hàm số symbolic & khử 7 dạng vô định (L\'Hôpital / liên hợp)',
+    summary: 'Tính giới hạn hữu hạn/vô cực tại điểm x₀± hoặc ±∞: rút gọn phân thức, liên hợp căn bậc 2–3, quy tắc L\'Hôpital, thứ tự tăng trưởng eˣ ≫ xᵇ ≫ lnᵃ x, định lí kẹp, phát hiện dao động sin(1/x) và khử cả 7 dạng vô định (0/0, ∞/∞, 0·∞, ∞-∞, 1^∞, 0⁰, ∞⁰).',
+    signature: 'computeLimit(target: EvaluableTarget, options: ComputeLimitOptions): LimitResult',
+    exampleCode: `import { computeLimit } from 'fastcalc';
+
+const zeroZero = computeLimit('(sqrt(x + 3) - 2)/(x - 1)', { at: 1 });
+const trig = computeLimit('(x - sin(x))/x^3', { at: 0 });
+const infDom = computeLimit('exp(x)/x^100', { at: Infinity });
+const radNegInf = computeLimit('sqrt(4*x^2 + 3*x) + 2*x', { at: -Infinity });
+const oneInf = computeLimit('(1 + 3/x)^(2*x)', { at: Infinity });
+const osc = computeLimit('sin(1/x)', { at: 0 });
+return {
+  radicalZeroZero: zeroZero.exactValue?.exact,
+  trigLhopital: trig.exactValue?.exact,
+  expDominates: infDom.value,
+  radNegInf: radNegInf.exactValue?.exact,
+  oneInfExact: oneInf.exactValue?.exact,
+  oscStatus: osc.status,
+};`,
+  },
+  computeContinuity: {
+    title: 'Xét tính liên tục & phân loại điểm gián đoạn tại x₀',
+    summary: 'Kiểm tra f(x₀) và giới hạn trái/phải symbolic tại x₀ để kết luận hàm liên tục hay gián đoạn loại khử được (removable), bước nhảy (jump), vô cực (infinite) hoặc thiếu giá trị (missing).',
+    signature: 'computeContinuity(target: EvaluableTarget, options: ComputeContinuityOptions): ContinuityResult',
+    exampleCode: `import { computeContinuity, createPiecewise } from 'fastcalc';
+
+const removable = computeContinuity('(x^2 - 1)/(x - 1)', { at: 1 });
+const pole = computeContinuity('1/(x - 2)', { at: 2 });
+const pw = createPiecewise([
+  { condition: (x) => x < 1, expr: '2*x' },
+  { condition: (x) => x >= 1, expr: 'x + 5' },
+]);
+const jump = computeContinuity(pw, { at: 1 });
+return {
+  removableType: removable.discontinuityType,
+  removableLimits: [removable.leftLimit, removable.rightLimit],
+  poleType: pole.discontinuityType,
+  jumpType: jump.discontinuityType,
+  jumpLimits: [jump.leftLimit, jump.rightLimit],
+};`,
+  },
+  computeIntervalContinuity: {
+    title: 'Xét tính liên tục trên khoảng (a, b) hoặc đoạn [a, b]',
+    summary: 'Phân tích tập xác định symbolic, điểm gián đoạn trong (a, b) (lỗ hổng, tiệm cận tan/phân thức, hàm bậc thang floor, ghép nhánh piecewise) và giới hạn một phía tại hai đầu mút [a, b], xuất kèm các khoảng liên tục IntervalSetEntity.',
+    signature: 'computeIntervalContinuity(target: ScalarTarget, options: ComputeIntervalContinuityOptions): IntervalContinuityResult',
+    exampleCode: `import { computeIntervalContinuity } from 'fastcalc';
+
+const hole = computeIntervalContinuity('(x^2 - 1)/(x - 1)', { range: [0, 2] });
+const sqrtClosed = computeIntervalContinuity('sqrt(x)', { range: [0, 4] });
+const stepFn = computeIntervalContinuity('floor(x)', { range: [0.2, 2.5] });
+return {
+  holeContinuous: hole.continuous,
+  holeAt: hole.discontinuities[0]?.at,
+  holeIntervals: hole.continuousIntervals.notation,
+  sqrtClosedContinuous: sqrtClosed.continuous,
+  floorJumps: stepFn.discontinuities.map((d) => d.at),
+};`,
+  },
+  verifyIntermediateValue: {
+    title: 'Kiểm chứng định lí Giá trị Trung gian (Bolzano–Cauchy) & dò nghiệm',
+    summary: 'Kiểm tra tính liên tục trên đoạn đóng [a, b] và điều kiện đổi dấu (f(a) - c)(f(b) - c) ≤ 0 để khẳng định tồn tại nghiệm f(x) = c hoặc f(x) = g(x), đồng thời chia đôi tìm nghiệm minh chứng (witnesses) chính xác.',
+    signature: 'verifyIntermediateValue(target: ScalarTarget, options: VerifyIntermediateValueOptions): IntermediateValueResult',
+    exampleCode: `import { verifyIntermediateValue } from 'fastcalc';
+
+const cubic = verifyIntermediateValue('x^3 - 3*x + 1', { range: [0, 1] });
+const cosEqX = verifyIntermediateValue('cos(x)', { range: [0, 1], rhs: 'x' });
+const pole = verifyIntermediateValue('1/(x - 1)', { range: [0, 2] });
+return {
+  cubicHolds: cubic.holds,
+  cubicWitness: Number(cubic.witnesses[0]?.toFixed(6)),
+  cosWitness: Number(cosEqX.witnesses[0]?.toFixed(6)),
+  poleContinuous: pole.continuousOnClosedInterval,
+  poleHolds: pole.holds,
+};`,
+  },
 };
+
+

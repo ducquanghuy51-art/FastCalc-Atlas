@@ -503,7 +503,7 @@ export function toRationalPoly(node: ExprNode, varName: string, operation: strin
       if (r.den.length !== 1 || r.num.length > 1) {
         throw new NonAlgebraicSignal();
       }
-      const expRat = r.num[0] ?? RAT_ZERO;
+      const expRat = ratDiv(r.num[0] ?? RAT_ZERO, r.den[0]!);
       if (expRat.den !== 1n) {
         throw new NonAlgebraicSignal();
       }

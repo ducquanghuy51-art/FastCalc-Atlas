@@ -1406,6 +1406,416 @@ export interface ProgressionResult extends ProgressionBranch {
   readonly branches: readonly ProgressionBranch[];
 }
 
+// ============================================================================
+// Wave 12: Symbolic Differentiation, Differential, Tangents, Symmetry & Parametric Calculus
+// ============================================================================
 
+export interface ComputeDerivativeOptions {
+  readonly at?: number | undefined;
+  readonly order?: number | undefined;
+  readonly variable?: string | undefined;
+  readonly step?: number | undefined;
+  readonly id?: Identifier | undefined;
+  readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
+}
 
+export interface DeriveDerivativeOptions {
+  readonly order?: number | undefined;
+  readonly variable?: string | undefined;
+  readonly step?: number | undefined;
+  readonly id?: Identifier | undefined;
+  readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
+  readonly meta?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export interface DerivativeResult {
+  readonly kind: 'derivative-analysis';
+  readonly order: number;
+  readonly variable: string;
+  readonly isSymbolic: boolean;
+  readonly expr: string | null;
+  readonly latex: string | null;
+  readonly at: number | null;
+  readonly value: number | null;
+  readonly exactValue: ExactScalar | null;
+  readonly derivativeFunction: BaseEntity<'function'> & {
+    readonly expr?: string | undefined;
+    readonly variable: string;
+    readonly params: Readonly<Record<string, number>>;
+    readonly domain?: readonly [number, number] | undefined;
+    readonly evaluate: (x: number, params?: Readonly<Record<string, number>>) => number;
+  };
+  readonly evaluate: (x: number, params?: Readonly<Record<string, number>>) => number;
+}
+
+export interface ComputeDifferentialOptions {
+  readonly at?: number | undefined;
+  readonly dx?: number | undefined;
+  readonly x?: number | undefined;
+  readonly variable?: string | undefined;
+}
+
+export interface DifferentialResult {
+  readonly kind: 'differential-analysis';
+  readonly variable: string;
+  readonly isSymbolic: boolean;
+  readonly derivativeExpr: string | null;
+  readonly derivativeLatex: string | null;
+  readonly differentialExpr: string | null;
+  readonly differentialLatex: string | null;
+  readonly at: number | null;
+  readonly dx: number | null;
+  readonly valueAt: number | null;
+  readonly slopeAt: number | null;
+  readonly differential: number | null;
+  readonly linearExpr: string | null;
+  readonly linearLatex: string | null;
+  readonly linearApproximation: number | null;
+  readonly actualValue: number | null;
+  readonly actualChange: number | null;
+  readonly approximationError: number | null;
+  readonly exactSlope: ExactScalar | null;
+  readonly exactDifferential: ExactScalar | null;
+  readonly linearize: ((x: number) => number) | null;
+}
+
+export type TangentLineMode =
+  | 'at'
+  | 'atY'
+  | 'slope'
+  | 'parallel'
+  | 'perpendicular'
+  | 'through';
+
+export interface TangentLineItem {
+  readonly contactPoint: Point2D;
+  readonly exactX0: ExactScalar | null;
+  readonly exactY0: ExactScalar | null;
+  readonly slope: number;
+  readonly exactSlope: ExactScalar | null;
+  readonly intercept: number;
+  readonly exactIntercept: ExactScalar | null;
+  readonly equation: string;
+  readonly latex: string;
+  readonly evaluate: (x: number) => number;
+}
+
+export interface SolveTangentLinesOptions {
+  readonly at?: number | undefined;
+  readonly atY?: number | undefined;
+  readonly slope?: number | undefined;
+  readonly parallelTo?: string | Readonly<{ slope: number; intercept: number }> | undefined;
+  readonly perpendicularTo?: string | Readonly<{ slope: number; intercept: number }> | undefined;
+  readonly through?: Point2D | undefined;
+  readonly range?: readonly [number, number] | undefined;
+  readonly variable?: string | undefined;
+  readonly samples?: number | undefined;
+  readonly tolerance?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface TangentLinesResult {
+  readonly kind: 'tangent-lines';
+  readonly mode: TangentLineMode;
+  readonly variable: string;
+  readonly isExact: boolean;
+  readonly targetSlope: number | null;
+  readonly throughPoint: Point2D | null;
+  readonly tangents: readonly TangentLineItem[];
+  readonly count: number;
+  readonly excludedCoincidentCount: number;
+}
+
+export interface SymmetryAxisInfo {
+  readonly x0: number;
+  readonly exactX0: ExactScalar | null;
+  readonly equation: string;
+  readonly latex: string;
+}
+
+export interface SymmetryCenterInfo {
+  readonly point: Point2D;
+  readonly exactX: ExactScalar | null;
+  readonly exactY: ExactScalar | null;
+  readonly notation: string;
+  readonly latex: string;
+}
+
+export interface VariationModelColumn {
+  readonly x: string;
+  readonly kind: 'boundary' | 'extremum' | 'stationary' | 'discontinuity';
+  readonly derivativeSign: string;
+  readonly y: string;
+  readonly leftLimit?: string | undefined;
+  readonly rightLimit?: string | undefined;
+  readonly doubleBar: boolean;
+}
+
+export type ParametricCalculusMode = 'monotonicity' | 'extremum' | 'root-count';
+
+export interface ParametricCalculusSpec {
+  readonly expr?: string | undefined;
+  readonly equation?: string | undefined;
+  readonly mode: ParametricCalculusMode;
+  readonly direction?: 'increasing' | 'decreasing' | undefined;
+  readonly interval?: IntervalSetInput | readonly [number, number] | undefined;
+  readonly strict?: boolean | undefined;
+  readonly extremumCount?: number | undefined;
+  readonly extremumKind?: 'max' | 'min' | '1-max-2-min' | '2-max-1-min' | 'any' | undefined;
+  readonly extremumAt?: number | undefined;
+  readonly extremumCondition?: string | undefined;
+  readonly rootCount?: number | undefined;
+  readonly rootCountOp?: '=' | '>=' | '<=' | '>' | '<' | undefined;
+}
+
+export interface SolveParametricCalculusOptions {
+  readonly variable?: string | undefined;
+  readonly param?: string | undefined;
+  readonly mode?: ParametricCalculusMode | undefined;
+  readonly direction?: 'increasing' | 'decreasing' | undefined;
+  readonly interval?: IntervalSetInput | readonly [number, number] | undefined;
+  readonly strict?: boolean | undefined;
+  readonly extremumCount?: number | undefined;
+  readonly extremumKind?: 'max' | 'min' | '1-max-2-min' | '2-max-1-min' | 'any' | undefined;
+  readonly extremumAt?: number | undefined;
+  readonly extremumCondition?: string | undefined;
+  readonly rootCount?: number | undefined;
+  readonly rootCountOp?: '=' | '>=' | '<=' | '>' | '<' | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ParametricCalculusCase {
+  readonly label: string;
+  readonly count: number | null;
+  readonly conditionSet: IntervalSetEntity;
+  readonly notation: string;
+  readonly latex: string;
+}
+
+export interface ParametricCalculusResult {
+  readonly kind: 'parametric-calculus';
+  readonly mode: ParametricCalculusMode;
+  readonly variable: string;
+  readonly param: string;
+  readonly expr: string;
+  readonly derivativeExpr: string | null;
+  readonly isExact: boolean;
+  readonly solutionSet: IntervalSetEntity;
+  readonly notation: string;
+  readonly latex: string;
+  readonly cases: readonly ParametricCalculusCase[];
+  readonly contains: (paramVal: number) => boolean;
+}
+
+// ============================================================================
+// Wave 13: Symbolic Antiderivative, Cross-Section Volume & Integral Equations
+// ============================================================================
+
+export interface ComputeAntiderivativeOptions {
+  readonly variable?: string | undefined;
+  readonly constant?: NumberInput | undefined;
+  readonly at?: Point2D | Readonly<{ readonly x: number; readonly y: number }> | undefined;
+  readonly lowerBound?: number | undefined;
+  readonly steps?: number | undefined;
+  readonly id?: Identifier | undefined;
+  readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
+}
+
+export interface DeriveAntiderivativeOptions {
+  readonly variable?: string | undefined;
+  readonly constant?: NumberInput | undefined;
+  readonly at?: Point2D | Readonly<{ readonly x: number; readonly y: number }> | undefined;
+  readonly lowerBound?: number | undefined;
+  readonly steps?: number | undefined;
+  readonly id?: Identifier | undefined;
+  readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
+  readonly meta?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export interface AntiderivativeResult {
+  readonly kind: 'antiderivative-analysis';
+  readonly variable: string;
+  readonly isSymbolic: boolean;
+  readonly integrandExpr: string | null;
+  readonly expr: string | null;
+  readonly latex: string | null;
+  readonly generalExpr: string | null;
+  readonly generalLatex: string | null;
+  readonly constantValue: number | null;
+  readonly exactConstant: ExactScalar | null;
+  readonly verifiedByDerivative: boolean;
+  readonly antiderivativeFunction: BaseEntity<'function'> & {
+    readonly expr?: string | undefined;
+    readonly variable: string;
+    readonly params: Readonly<Record<string, number>>;
+    readonly domain?: readonly [number, number] | undefined;
+    readonly evaluate: (x: number, params?: Readonly<Record<string, number>>) => number;
+  };
+  readonly evaluate: (x: number, params?: Readonly<Record<string, number>>) => number;
+}
+
+export type CrossSectionShape =
+  | 'raw'
+  | 'square'
+  | 'equilateral-triangle'
+  | 'semicircle'
+  | 'circle';
+
+export interface ComputeCrossSectionVolumeOptions {
+  readonly range: readonly [number, number];
+  readonly shape?: CrossSectionShape | undefined;
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface CrossSectionVolumeResult {
+  readonly kind: 'cross-section-volume';
+  readonly volume: number;
+  readonly range: readonly [number, number];
+  readonly shape: CrossSectionShape;
+  readonly steps: number;
+  readonly minSectionArea: number;
+  readonly maxSectionArea: number;
+}
+
+export type IntegralEquationMode =
+  | 'ivp'
+  | 'linear-ode'
+  | 'separable-ode'
+  | 'definite-integral-param'
+  | 'volterra-derivative'
+  | 'functional-symmetry';
+
+export interface SolveIntegralEquationSpec {
+  readonly equation?: string | undefined;
+  readonly mode?: IntegralEquationMode | undefined;
+  readonly derivative?: string | ((x: number) => number) | undefined;
+  readonly coeffDerivative?: string | undefined;
+  readonly coeffFunction?: string | undefined;
+  readonly rhs?: string | undefined;
+  readonly at?: Point2D | Readonly<{ readonly x: number; readonly y: number }> | undefined;
+  readonly evaluateAt?: number | undefined;
+  readonly integralRange?: readonly [number, number] | undefined;
+  readonly variable?: string | undefined;
+  readonly steps?: number | undefined;
+  readonly id?: Identifier | undefined;
+  readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export type SolveIntegralEquationOptions = Omit<SolveIntegralEquationSpec, 'equation'>;
+
+export interface IntegralEquationResult {
+  readonly kind: 'integral-equation-solution';
+  readonly mode: IntegralEquationMode;
+  readonly variable: string;
+  readonly isSymbolic: boolean;
+  readonly expr: string | null;
+  readonly latex: string | null;
+  readonly constantValue: number | null;
+  readonly exactConstant: ExactScalar | null;
+  readonly solutionFunction: BaseEntity<'function'> & {
+    readonly expr?: string | undefined;
+    readonly variable: string;
+    readonly params: Readonly<Record<string, number>>;
+    readonly domain?: readonly [number, number] | undefined;
+    readonly evaluate: (x: number, params?: Readonly<Record<string, number>>) => number;
+  };
+  readonly evaluate: (x: number, params?: Readonly<Record<string, number>>) => number;
+  readonly evaluatedAt: Point2D | null;
+  readonly integralRange: readonly [number, number] | null;
+  readonly integralValue: number | null;
+}
+
+// ============================================================================
+// Wave 14: Sequence Limits, Interval Continuity & Intermediate Value Theorem
+// ============================================================================
+
+export type SequenceLimitStatus = 'finite' | 'infinite' | 'oscillating' | 'indeterminate';
+
+export interface ComputeSequenceLimitOptions {
+  readonly variable?: string | undefined;
+  readonly startIndex?: number | undefined;
+  readonly maxSteps?: number | undefined;
+  readonly tolerance?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface SequenceLimitResult {
+  readonly kind: 'sequence-limit';
+  readonly status: SequenceLimitStatus;
+  readonly exists: boolean;
+  readonly value: number | null;
+  readonly exactValue: ExactScalar | null;
+  readonly latex: string | null;
+  readonly method: 'symbolic' | 'asymptotic' | 'numeric';
+  readonly indeterminateForm: string | null;
+  readonly expr: string | null;
+  readonly tailTerms: readonly number[];
+}
+
+export interface IntervalDiscontinuityPoint {
+  readonly at: number;
+  readonly exactAt: ExactScalar | null;
+  readonly type: 'removable' | 'jump' | 'infinite' | 'missing' | 'domain-gap';
+  readonly value: number | null;
+  readonly leftLimit: number | null;
+  readonly rightLimit: number | null;
+}
+
+export interface ComputeIntervalContinuityOptions {
+  readonly range: readonly [number, number];
+  readonly leftClosed?: boolean | undefined;
+  readonly rightClosed?: boolean | undefined;
+  readonly variable?: string | undefined;
+  readonly samples?: number | undefined;
+  readonly tolerance?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface IntervalContinuityResult {
+  readonly kind: 'interval-continuity';
+  readonly continuous: boolean;
+  readonly range: readonly [number, number];
+  readonly leftClosed: boolean;
+  readonly rightClosed: boolean;
+  readonly variable: string;
+  readonly isDefinedOnInterval: boolean;
+  readonly discontinuities: readonly IntervalDiscontinuityPoint[];
+  readonly continuousIntervals: IntervalSetEntity;
+  readonly leftEndpointValue: number | null;
+  readonly rightEndpointValue: number | null;
+  readonly leftEndpointRightLimit: number | null;
+  readonly rightEndpointLeftLimit: number | null;
+  readonly method: 'symbolic-hybrid' | 'numeric';
+}
+
+export interface VerifyIntermediateValueOptions {
+  readonly range: readonly [number, number];
+  readonly targetValue?: number | undefined;
+  readonly rhs?: string | ((x: number) => number) | undefined;
+  readonly variable?: string | undefined;
+  readonly samples?: number | undefined;
+  readonly tolerance?: number | undefined;
+  readonly maxWitnesses?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface IntermediateValueResult {
+  readonly kind: 'intermediate-value-theorem';
+  readonly holds: boolean;
+  readonly continuousOnClosedInterval: boolean;
+  readonly range: readonly [number, number];
+  readonly targetValue: number;
+  readonly leftValue: number | null;
+  readonly rightValue: number | null;
+  readonly diffAtLeft: number | null;
+  readonly diffAtRight: number | null;
+  readonly signChangeGuaranteed: boolean;
+  readonly hasSolution: boolean;
+  readonly witnesses: readonly number[];
+  readonly residualAtWitnesses: readonly number[];
+  readonly continuity: IntervalContinuityResult;
+  readonly reason: string;
+}
 

@@ -547,6 +547,50 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { createTransform, computeRange } from 'fastcalc';\n\nconst g = createTransform('x^2', [{ kind: 'translate', dx: 1, dy: -4 }, 'absY']);\nreturn {\n  expr: g.expr,\n  atZero: g.evaluate(0),\n  atOne: g.evaluate(1),\n  range: computeRange(g).notation,\n};"
             },
             {
+              "id": "fastcalc-deriveantiderivative",
+              "groupId": "fastcalc-data-special",
+              "name": "deriveAntiderivative",
+              "title": "Sinh thực thể hàm nguyên hàm FunctionEntity F(x)",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tạo thực thể FunctionEntity bất biến biểu diễn nguyên hàm F(x) thỏa mãn hằng số C hoặc điều kiện đầu F(x₀)=y₀ (tự fallback sang tích lũy Simpson khi hàm không có nguyên hàm sơ cấp).",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "deriveAntiderivative(target: EvaluableTarget, options?: DeriveAntiderivativeOptions): FunctionEntity",
+                "parameters": []
+              },
+              "exampleCode": "import { deriveAntiderivative } from 'fastcalc';\n\nconst F = deriveAntiderivative('cos(x)', { at: [0, 2] });\nconst G = deriveAntiderivative('exp(-x^2)', { at: { x: 0, y: 0 }, steps: 200 });\nreturn {\n  expr: F.expr,\n  fAtPiOver2: F.evaluate(Math.PI / 2),\n  gaussianAt1: Number(G.evaluate(1).toFixed(5)),\n};"
+            },
+            {
+              "id": "fastcalc-derivederivative",
+              "groupId": "fastcalc-data-special",
+              "name": "deriveDerivative",
+              "title": "Sinh thực thể hàm đạo hàm FunctionEntity f^(n)(x)",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tạo thực thể FunctionEntity bất biến biểu diễn đạo hàm cấp n của hàm số/biểu thức (giữ công thức symbolic khi có AST) và đăng ký tùy chọn vào FastCalcContext.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "deriveDerivative(target: EvaluableTarget, options?: DeriveDerivativeOptions): FunctionEntity",
+                "parameters": []
+              },
+              "exampleCode": "import { deriveDerivative, computeSolutionsAt } from 'fastcalc';\n\nconst fPrime = deriveDerivative('x^3 - 3*x + 1');\nreturn {\n  derivativeExpr: fPrime.expr,\n  atTwo: fPrime.evaluate(2),\n  criticalPoints: computeSolutionsAt(fPrime, { range: [-3, 3] }),\n};"
+            },
+            {
               "id": "fastcalc-derivepiecewisebranch",
               "groupId": "fastcalc-data-special",
               "name": "derivePiecewiseBranch",
@@ -792,10 +836,10 @@ export const fastcalcLibrary: JsLibrary = {
               "id": "fastcalc-computesymmetry",
               "groupId": "fastcalc-compute-metrics",
               "name": "computeSymmetry",
-              "title": "Xét tính chẵn, tính lẻ của hàm số (computeSymmetry)",
+              "title": "Xét tính chẵn, lẻ, trục đối xứng x = x₀ & tâm đối xứng I(x₀, y₀)",
               "kind": "function",
               "subpath": "fastcalc",
-              "summary": "Kiểm tra tính đối xứng qua 0 của tập xác định giải tích và đối chiếu f(-x) = ±f(x) để phân loại chính xác even, odd hoặc neither.",
+              "summary": "Kiểm tra tính đối xứng qua 0 của TXĐ, phân loại even/odd/neither và tự động tìm trục đối xứng x = x₀ (parabol, GTTĐ, lượng giác) hoặc tâm đối xứng I(x₀, y₀) bất kì (bậc 3, phân thức nhất biến/bậc 2/1).",
               "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
               "modules": [
                 {
@@ -808,7 +852,7 @@ export const fastcalcLibrary: JsLibrary = {
                 "signature": "computeSymmetry(target: EvaluableTarget, options?: ComputeSymmetryOptions): SymmetryResult",
                 "parameters": []
               },
-              "exampleCode": "import { computeSymmetry } from 'fastcalc';\n\nreturn {\n  cubic: computeSymmetry('x^3 - 5*x').symmetry,\n  semi: computeSymmetry('sqrt(4 - x^2)', { range: [0.1, 1.9] }).symmetry,\n  sqrtX: computeSymmetry('sqrt(x)').symmetry,\n  shiftedSin: computeSymmetry('sin(x) + 1').symmetry,\n};"
+              "exampleCode": "import { computeSymmetry } from 'fastcalc';\n\nreturn {\n  cubicOdd: computeSymmetry('x^3 - 5*x').symmetry,\n  paraAxis: computeSymmetry('x^2 - 4*x + 5').symmetryAxis?.equation,\n  cubicCenter: computeSymmetry('x^3 - 3*x^2 + 2').symmetryCenter?.notation,\n  homoCenter: computeSymmetry('(2*x + 1)/(x - 1)').symmetryCenter?.notation,\n  semiAxis: computeSymmetry('sqrt(4 - (x - 1)^2)').symmetryAxis?.equation,\n};"
             },
             {
               "id": "fastcalc-computevaluetable",
@@ -904,6 +948,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { computeAlgebraicExtremum } from 'fastcalc';\n\nconst mv = computeAlgebraicExtremum('x^2 + 2*y^2 - 2*x*y - 2*x - 4*y + 15');\nconst rat = computeAlgebraicExtremum('(x^2 + x + 1)/(x^2 + 1)');\nconst amgm = computeAlgebraicExtremum('x + 4/x', { constraints: ['x > 0'] });\nreturn {\n  sosForm: mv.canonicalForm,\n  mvMin: mv.min?.value.exact,\n  ratMin: rat.min?.value.exact,\n  ratMax: rat.max?.value.exact,\n  amgmMin: amgm.min?.value.exact,\n};"
+            },
+            {
+              "id": "fastcalc-computeantiderivative",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "computeAntiderivative",
+              "title": "Tìm nguyên hàm bất định symbolic ∫ f(x)dx = F(x) + C (hoặc họ số)",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tính nguyên hàm symbolic qua bảng cơ bản, đổi biến u-substitution, từng phần IBP (lũy thừa·eˣ/lượng giác/ln), phân thức hữu tỉ hệ số phân số, hạ bậc lượng giác, kèm kiểm chứng đạo hàm F'(x) = f(x), hằng số C từ F(x₀)=y₀ và fallback tích lũy số.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "computeAntiderivative(target: EvaluableTarget, options?: ComputeAntiderivativeOptions): AntiderivativeResult",
+                "parameters": []
+              },
+              "exampleCode": "import { computeAntiderivative } from 'fastcalc';\n\nconst poly = computeAntiderivative('3*x^2 - 4*x + 5');\nconst rat = computeAntiderivative('(2*x + 3)/(x^2 - 3*x + 2)');\nconst ibp = computeAntiderivative('x * exp(x)');\nconst ivp = computeAntiderivative('3*x^2 - 2', { at: { x: 1, y: 5 } });\nreturn {\n  polyGeneral: poly.generalExpr,\n  ratExpr: rat.expr,\n  ibpExpr: ibp.expr,\n  particularConstant: ivp.exactConstant?.exact,\n  particularAt2: ivp.evaluate(2),\n};"
             },
             {
               "id": "fastcalc-computearclength",
@@ -1060,6 +1126,28 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { computeCoord2D } from 'fastcalc';\n\nconst seg = computeCoord2D({ A: [1, 2], B: [5, 8], C: [3, 1] });\nconst vec = computeCoord2D({ u: [2, 3], v: [-3, 2] });\nreturn {\n  distanceAB: seg.distance?.exact,\n  midpoint: [seg.midpoint?.x.exact, seg.midpoint?.y.exact],\n  centroid: [seg.centroid?.x.exact, seg.centroid?.y.exact],\n  triangleArea: seg.triangleArea?.exact,\n  isPerp: vec.isPerpendicular,\n};"
             },
             {
+              "id": "fastcalc-computecrosssectionvolume",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "computeCrossSectionVolume",
+              "title": "Thể tích vật thể có thiết diện S(x) vuông góc trục Ox",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tính V = ∫ₐᵇ S(x) dx với S(x) cho trực tiếp hoặc dựng tự động từ cạnh/đường kính/bán kính cho thiết diện hình vuông, tam giác đều, nửa hình tròn và hình tròn.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "computeCrossSectionVolume(target: EvaluableTarget, options: ComputeCrossSectionVolumeOptions): CrossSectionVolumeResult",
+                "parameters": []
+              },
+              "exampleCode": "import { computeCrossSectionVolume } from 'fastcalc';\n\nconst raw = computeCrossSectionVolume('4 - x^2', { range: [-2, 2] });\nconst squareSec = computeCrossSectionVolume('sqrt(1 - x^2)', { range: [-1, 1], shape: 'square' });\nconst triSec = computeCrossSectionVolume('2', { range: [0, 3], shape: 'equilateral-triangle' });\nreturn {\n  rawVolume: Number(raw.volume.toFixed(4)),\n  squareVolume: Number(squareSec.volume.toFixed(4)),\n  equilateralTriVolume: Number(triSec.volume.toFixed(4)),\n};"
+            },
+            {
               "id": "fastcalc-computecurveintersections",
               "groupId": "fastcalc-compute-algorithms",
               "name": "computeCurveIntersections",
@@ -1104,6 +1192,28 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { createFunction, computeCurvePath } from 'fastcalc';\n\nconst wave = createFunction('cos(2*x)', { id: 'cosWave' });\nconst pts = computeCurvePath(wave, { range: [0, Math.PI], samples: 16 });\nreturn { pointCount: pts.length, first: pts[0], last: pts[pts.length - 1] };"
             },
             {
+              "id": "fastcalc-computederivative",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "computeDerivative",
+              "title": "Đạo hàm symbolic f'(x) & đạo hàm cấp cao f^(n)(x)",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tính đạo hàm symbolic (AST + rút gọn phân thức GCD) cho đa thức, phân thức, lượng giác, mũ/lôgarit, căn thức đến cấp 20 (hoặc sai phân số cho callback đến cấp 8), xuất expr, LaTeX, giá trị chính xác tại x₀ và FunctionEntity đạo hàm.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "computeDerivative(target: EvaluableTarget, options?: ComputeDerivativeOptions): DerivativeResult",
+                "parameters": []
+              },
+              "exampleCode": "import { computeDerivative } from 'fastcalc';\n\nconst d1 = computeDerivative('(2*x + 1)/(x - 1)', { at: 3 });\nconst dSin = computeDerivative('sin(2*x)', { at: 0 });\nconst d5 = computeDerivative('x^5 - 2*x^3', { order: 3, at: 2 });\nreturn {\n  ratDerivExpr: d1.expr,\n  ratDerivAt3: d1.exactValue?.exact,\n  sinDerivExpr: dSin.expr,\n  sinDerivAt0: dSin.value,\n  order3At2: d5.exactValue?.exact,\n};"
+            },
+            {
               "id": "fastcalc-computedifferentiability",
               "groupId": "fastcalc-compute-algorithms",
               "name": "computeDifferentiability",
@@ -1124,6 +1234,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { createFunction, computeDifferentiability } from 'fastcalc';\n\nconst cusp = createFunction('abs(x - 2)', { id: 'absCorner' });\nconst res = computeDifferentiability(cusp, { at: 2 });\nreturn {\n  differentiable: res.differentiable,\n  leftDerivative: res.leftDerivative,\n  rightDerivative: res.rightDerivative,\n};"
+            },
+            {
+              "id": "fastcalc-computedifferential",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "computeDifferential",
+              "title": "Vi phân dy = f'(x)dx & xấp xỉ tuyến tính L(x)",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tính công thức vi phân symbolic dy = f'(x)dx, giá trị vi phân tại (x₀, dx), phương trình xấp xỉ tuyến tính L(x) = f(x₀) + f'(x₀)(x - x₀), sai số xấp xỉ và giá trị phân số chính xác.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "computeDifferential(target: EvaluableTarget, options?: ComputeDifferentialOptions): DifferentialResult",
+                "parameters": []
+              },
+              "exampleCode": "import { computeDifferential } from 'fastcalc';\n\nconst diff = computeDifferential('sqrt(x)', { at: 4, dx: 0.1 });\nreturn {\n  differentialExpr: diff.differentialExpr,\n  exactSlope: diff.exactSlope?.exact,\n  exactDy: diff.exactDifferential?.exact,\n  linearExpr: diff.linearExpr,\n  approxSqrt41: diff.linearApproximation,\n  actualSqrt41: diff.actualValue,\n  error: diff.approximationError,\n};"
             },
             {
               "id": "fastcalc-computeintegral",
@@ -1481,10 +1613,10 @@ export const fastcalcLibrary: JsLibrary = {
               "id": "fastcalc-computesolid",
               "groupId": "fastcalc-compute-algorithms",
               "name": "computeSolid",
-              "title": "computeSolid (fastcalc)",
+              "title": "Thể tích khối tròn xoay (1 đường cong hoặc giữa 2 đường cong)",
               "kind": "function",
               "subpath": "fastcalc",
-              "summary": "Biểu tượng function thuộc nhóm compute-algorithms, export từ \"fastcalc\".",
+              "summary": "Tính thể tích khối tròn xoay sinh bởi hình phẳng giới hạn bởi y = f(x) (và tùy chọn đường cong thứ hai y = g(x) theo phương pháp vòng đệm/vỏ trụ) khi quay quanh trục Ox hoặc Oy.",
               "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
               "modules": [
                 {
@@ -1494,10 +1626,10 @@ export const fastcalcLibrary: JsLibrary = {
               ],
               "relatedApis": [],
               "syntax": {
-                "signature": "import { computeSolid } from 'fastcalc';",
+                "signature": "computeSolid(fn: EvaluableTarget, options: { range: [number, number]; axis?: \"x\" | \"y\"; second?: EvaluableTarget; steps?: number }): SolidResult",
                 "parameters": []
               },
-              "exampleCode": "import { createFunction, computeSolid } from 'fastcalc';\n\nconst coneLine = createFunction('0.5*x', { id: 'coneGen' });\nconst solid = computeSolid(coneLine, { range: [0, 4], axis: 'x', steps: 100 });\nreturn { volume: Number(solid.volume.toFixed(3)), axis: solid.axis };"
+              "exampleCode": "import { computeSolid } from 'fastcalc';\n\nconst cone = computeSolid('0.5*x', { range: [0, 4], axis: 'x' });\nconst washer = computeSolid('x', { second: 'x^2', range: [0, 1], axis: 'x' });\nconst shell = computeSolid('x', { second: 'x^2', range: [0, 1], axis: 'y' });\nreturn {\n  coneVolume: Number(cone.volume.toFixed(4)),\n  washerOx: Number(washer.volume.toFixed(4)),\n  shellOy: Number(shell.volume.toFixed(4)),\n};"
             },
             {
               "id": "fastcalc-computesolutionsat",
@@ -1613,10 +1745,10 @@ export const fastcalcLibrary: JsLibrary = {
               "id": "fastcalc-computevariationtable",
               "groupId": "fastcalc-compute-algorithms",
               "name": "computeVariationTable",
-              "title": "computeVariationTable (fastcalc)",
+              "title": "Lập Bảng biến thiên đầy đủ trên R hoặc đoạn [a, b] (kể cả ±∞ & cột tiệm cận ||)",
               "kind": "function",
               "subpath": "fastcalc",
-              "summary": "Biểu tượng function thuộc nhóm compute-algorithms, export từ \"fastcalc\".",
+              "summary": "Phân tích tập xác định, điểm tới hạn symbolic, khoảng đơn điệu, cực trị, giới hạn tại ±∞ và cột gián đoạn tiệm cận đứng (doubleBar || kèm giới hạn trái/phải) trên toàn trục thực hoặc đoạn [a, b].",
               "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
               "modules": [
                 {
@@ -1626,10 +1758,10 @@ export const fastcalcLibrary: JsLibrary = {
               ],
               "relatedApis": [],
               "syntax": {
-                "signature": "import { computeVariationTable } from 'fastcalc';",
+                "signature": "computeVariationTable(target: EvaluableTarget, options?: ComputeVariationTableOptions): VariationTableResult",
                 "parameters": []
               },
-              "exampleCode": "import { createFunction, computeVariationTable } from 'fastcalc';\n\nconst cubic = createFunction('x^3 - 3*x + 2', { id: 'varCubic' });\nconst vt = computeVariationTable(cubic, { range: [-2, 2], samples: 120 });\nreturn { pointCount: vt.points.length, intervalCount: vt.intervals.length };"
+              "exampleCode": "import { computeVariationTable } from 'fastcalc';\n\nconst cubic = computeVariationTable('x^3 - 3*x + 1');\nconst homo = computeVariationTable('(2*x + 1)/(x - 1)');\nreturn {\n  cubicPoints: cubic.points.map((p) => ({ x: p.x, y: p.y, kind: p.kind })),\n  cubicTrends: cubic.intervals.map((iv) => iv.trend),\n  homoPole: homo.points[1],\n  homoSigns: homo.intervals.map((iv) => iv.derivativeSign),\n};"
             },
             {
               "id": "fastcalc-convertangle",
@@ -1896,6 +2028,28 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { solveInequality } from 'fastcalc';\n\nconst ratIneq = solveInequality('(x + 1)/(x - 2) >= 0');\nconst sysIneq = solveInequality(['2*x - 1 > 0', 'x^2 - 9 <= 0']);\nconst radIneq = solveInequality('sqrt(x + 2) >= x');\nreturn {\n  rationalNotation: ratIneq.notation,\n  systemNotation: sysIneq.notation,\n  radicalNotation: radIneq.notation,\n  hasTwoInRad: radIneq.contains(2),\n};"
             },
             {
+              "id": "fastcalc-solveintegralequation",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "solveIntegralEquation",
+              "title": "Giải bài toán hàm ẩn tích phân & phương trình vi phân Lớp 12",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Khôi phục f(x) symbolic hoặc RK4 từ bài toán giá trị ban đầu (IVP), phương trình vi phân tuyến tính cấp 1 (nhân tử tích phân / quy tắc nhân), tách biến, phương trình Fredholm chứa tham số tích phân, Volterra đạo hàm cận biến và phương trình hàm đối xứng.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "solveIntegralEquation(specOrEquation: string | SolveIntegralEquationSpec, options?: SolveIntegralEquationOptions): IntegralEquationResult",
+                "parameters": []
+              },
+              "exampleCode": "import { solveIntegralEquation } from 'fastcalc';\n\nconst linear = solveIntegralEquation(\"x*f'(x) + f(x) = 3*x^2\", { at: [1, 2], evaluateAt: 2 });\nconst fredholm = solveIntegralEquation('f(x) = x + integral(t*f(t), t, 0, 1)', { evaluateAt: 3, integralRange: [0, 3] });\nconst volterra = solveIntegralEquation('integral(f(t), t, 0, x) = x^3 + 2*x', { evaluateAt: 2 });\nconst sym = solveIntegralEquation('f(x) + 2*f(-x) = 3*x^2 + x', { evaluateAt: 3 });\nreturn {\n  linearExpr: linear.expr,\n  linearAt2: linear.evaluatedAt,\n  fredholmConst: fredholm.constantValue,\n  fredholmIntegral: fredholm.integralValue,\n  volterraExpr: volterra.expr,\n  symExpr: sym.expr,\n};"
+            },
+            {
               "id": "fastcalc-solvelinearprogram2d",
               "groupId": "fastcalc-compute-algorithms",
               "name": "solveLinearProgram2D",
@@ -1962,6 +2116,28 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { solveOdeRk4 } from 'fastcalc';\n\nconst sol = solveOdeRk4('-2*x*y', { x0: 0, y0: 1, xEnd: 1, steps: 50 });\nreturn { steps: sol.steps, finalY: Number(sol.finalPoint[1].toFixed(4)) };"
             },
             {
+              "id": "fastcalc-solveparametriccalculus",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "solveParametricCalculus",
+              "title": "Biện luận giải tích bài toán giải tích chứa tham số m (ra tập khoảng liên tục)",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tìm tập giá trị liên tục chính xác của tham số m (IntervalSetEntity) cho đơn điệu trên R hoặc K, số cực trị / điều kiện Vi-ét nghiệm f'(x)=0, và biện luận số nghiệm phương trình f(x) = g(m).",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "solveParametricCalculus(target: string | ParametricCalculusSpec, options?: SolveParametricCalculusOptions): ParametricCalculusResult",
+                "parameters": []
+              },
+              "exampleCode": "import { solveParametricCalculus } from 'fastcalc';\n\nconst monoR = solveParametricCalculus('(1/3)*x^3 - m*x^2 + (m + 2)*x', {\n  mode: 'monotonicity',\n  direction: 'increasing',\n});\nconst vieta = solveParametricCalculus('x^3 - 3*m*x^2 + 3*(m^2 - 1)*x', {\n  mode: 'extremum',\n  extremumCondition: 'x1 > 0, x2 > 0',\n});\nconst roots3 = solveParametricCalculus('x^3 - 3*x = m', {\n  mode: 'root-count',\n  rootCount: 3,\n});\nreturn {\n  monoR: monoR.notation,\n  vietaPositive: vieta.notation,\n  threeRoots: roots3.notation,\n  allRootCases: roots3.cases.map((c) => ({ count: c.count, m: c.notation })),\n};"
+            },
+            {
               "id": "fastcalc-solvesystem",
               "groupId": "fastcalc-compute-algorithms",
               "name": "solveSystem",
@@ -1982,6 +2158,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { solveSystem } from 'fastcalc';\n\nconst linear = solveSystem(['2*x + y = 5', 'x - y = 1']);\nconst sym1 = solveSystem(['x + y = 5', 'x^2 + y^2 = 13']);\nconst sym2 = solveSystem(['x^2 = 2*x + y', 'y^2 = 2*y + x']);\nreturn {\n  linearSol: linear.solutions[0],\n  cramerD: linear.determinants?.D.exact,\n  sym1Pairs: sym1.tupleValues,\n  sym2Count: sym2.solutions.length,\n};"
+            },
+            {
+              "id": "fastcalc-solvetangentlines",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "solveTangentLines",
+              "title": "Giải các bài toán tiếp tuyến đồ thị (qua điểm, hệ số góc k, song song, vuông góc)",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tìm tất cả phương trình tiếp tuyến của y = f(x) tại x₀ (at), tại tung độ y₀ (atY), biết hệ số góc k (slope), song song đường thẳng d (tự loại tiếp tuyến trùng d), vuông góc d, hoặc đi qua điểm A(xₐ, yₐ) ngoài đồ thị.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "solveTangentLines(target: EvaluableTarget, options: SolveTangentLinesOptions): TangentLinesResult",
+                "parameters": []
+              },
+              "exampleCode": "import { solveTangentLines } from 'fastcalc';\n\nconst throughA = solveTangentLines('x^2', { through: [0, -4] });\nconst parallel = solveTangentLines('x^3', { parallelTo: 'y = 3*x - 2' });\nconst bySlope = solveTangentLines('x^3 - 3*x^2 + 2', { slope: 9 });\nreturn {\n  throughZeroNeg4: throughA.tangents.map((t) => t.equation),\n  parallelExcludedCoincident: parallel.excludedCoincidentCount,\n  parallelTangents: parallel.tangents.map((t) => t.equation),\n  slope9Equations: bySlope.tangents.map((t) => t.equation),\n};"
             },
             {
               "id": "fastcalc-solvetrigequation",
@@ -2712,10 +2910,10 @@ export const fastcalcLibrary: JsLibrary = {
               "id": "fastcalc-buildvariationmodel",
               "groupId": "fastcalc-graphics-tables-exports",
               "name": "buildVariationModel",
-              "title": "buildVariationModel (fastcalc/serialization)",
+              "title": "Dựng mô hình Bảng biến thiên chuẩn SGK (cột ||, ±∞, Markdown & LaTeX)",
               "kind": "function",
               "subpath": "fastcalc/serialization",
-              "summary": "Biểu tượng function thuộc nhóm graphics-tables-exports, export từ \"fastcalc/serialization\".",
+              "summary": "Chuyển kết quả khảo sát biến thiên hoặc hàm số thành mô hình Bảng biến thiên bất biến hỗ trợ ±∞, cột gián đoạn ||, dòng dấu y', chiều biến thiên và định dạng Markdown/LaTeX.",
               "definition": "Thuộc hợp đồng công khai (fastcalc/serialization) của fastcalc v2.0.0.",
               "modules": [
                 {
@@ -2725,10 +2923,10 @@ export const fastcalcLibrary: JsLibrary = {
               ],
               "relatedApis": [],
               "syntax": {
-                "signature": "import { buildVariationModel } from 'fastcalc/serialization';",
+                "signature": "buildVariationModel(targetOrTable: VariationTableResult | EvaluableTarget, range?: readonly [number, number]): VariationModel",
                 "parameters": []
               },
-              "exampleCode": "import { createFunction, computeVariationTable } from 'fastcalc';\nimport { buildVariationModel } from 'fastcalc/serialization';\n\nconst fn = createFunction('x^3 - 3*x', { id: 'varModFn' });\nconst vt = computeVariationTable(fn, { range: [-2, 2] });\nconst model = buildVariationModel(vt);\nreturn { kind: model.kind, trends: model.trends };"
+              "exampleCode": "import { buildVariationModel } from 'fastcalc';\n\nconst model = buildVariationModel('(2*x + 1)/(x - 1)');\nreturn {\n  xValues: model.xValues,\n  derivativeSigns: model.derivativeSigns,\n  yValues: model.yValues,\n  doubleBarIndices: model.doubleBarIndices,\n  markdown: model.markdown,\n};"
             },
             {
               "id": "fastcalc-decodejson",
@@ -3069,6 +3267,28 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { CanvasRenderOptions } from 'fastcalc/types';\n\nreturn { exported: typeof CanvasRenderOptions, from: 'fastcalc/types' };"
             },
             {
+              "id": "fastcalc-computeantiderivativeoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "ComputeAntiderivativeOptions",
+              "title": "ComputeAntiderivativeOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ComputeAntiderivativeOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ComputeAntiderivativeOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeAntiderivativeOptions, from: 'fastcalc/types' };"
+            },
+            {
               "id": "fastcalc-computecoord2doptions",
               "groupId": "fastcalc-types-options",
               "name": "ComputeCoord2DOptions",
@@ -3089,6 +3309,72 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { ComputeCoord2DOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeCoord2DOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-computecrosssectionvolumeoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "ComputeCrossSectionVolumeOptions",
+              "title": "ComputeCrossSectionVolumeOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ComputeCrossSectionVolumeOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ComputeCrossSectionVolumeOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeCrossSectionVolumeOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-computederivativeoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "ComputeDerivativeOptions",
+              "title": "ComputeDerivativeOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ComputeDerivativeOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ComputeDerivativeOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeDerivativeOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-computedifferentialoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "ComputeDifferentialOptions",
+              "title": "ComputeDifferentialOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ComputeDifferentialOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ComputeDifferentialOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeDifferentialOptions, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-computeperiodoptions",
@@ -3355,6 +3641,50 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { DelimitedOptions } from 'fastcalc/types';\n\nreturn { exported: typeof DelimitedOptions, from: 'fastcalc/types' };"
             },
             {
+              "id": "fastcalc-deriveantiderivativeoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "DeriveAntiderivativeOptions",
+              "title": "DeriveAntiderivativeOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { DeriveAntiderivativeOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { DeriveAntiderivativeOptions } from 'fastcalc/types';\n\nreturn { exported: typeof DeriveAntiderivativeOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-derivederivativeoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "DeriveDerivativeOptions",
+              "title": "DeriveDerivativeOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { DeriveDerivativeOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { DeriveDerivativeOptions } from 'fastcalc/types';\n\nreturn { exported: typeof DeriveDerivativeOptions, from: 'fastcalc/types' };"
+            },
+            {
               "id": "fastcalc-globalsetupoptions",
               "groupId": "fastcalc-types-options",
               "name": "GlobalSetupOptions",
@@ -3441,6 +3771,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { InequalityTemplateSpec } from 'fastcalc/types';\n\nreturn { exported: typeof InequalityTemplateSpec, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-integralequationmode",
+              "groupId": "fastcalc-types-options",
+              "name": "IntegralEquationMode",
+              "title": "IntegralEquationMode (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { IntegralEquationMode } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { IntegralEquationMode } from 'fastcalc/types';\n\nreturn { exported: typeof IntegralEquationMode, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-intervalsetinput",
@@ -3683,6 +4035,50 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { NumberInput } from 'fastcalc/types';\n\nreturn { exported: typeof NumberInput, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-parametriccalculusmode",
+              "groupId": "fastcalc-types-options",
+              "name": "ParametricCalculusMode",
+              "title": "ParametricCalculusMode (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ParametricCalculusMode } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ParametricCalculusMode } from 'fastcalc/types';\n\nreturn { exported: typeof ParametricCalculusMode, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-parametriccalculusspec",
+              "groupId": "fastcalc-types-options",
+              "name": "ParametricCalculusSpec",
+              "title": "ParametricCalculusSpec (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ParametricCalculusSpec } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ParametricCalculusSpec } from 'fastcalc/types';\n\nreturn { exported: typeof ParametricCalculusSpec, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-polynomialinput",
@@ -4081,6 +4477,72 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { SolveInequalityOptions } from 'fastcalc/types';\n\nreturn { exported: typeof SolveInequalityOptions, from: 'fastcalc/types' };"
             },
             {
+              "id": "fastcalc-solveintegralequationoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "SolveIntegralEquationOptions",
+              "title": "SolveIntegralEquationOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { SolveIntegralEquationOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { SolveIntegralEquationOptions } from 'fastcalc/types';\n\nreturn { exported: typeof SolveIntegralEquationOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-solveintegralequationspec",
+              "groupId": "fastcalc-types-options",
+              "name": "SolveIntegralEquationSpec",
+              "title": "SolveIntegralEquationSpec (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { SolveIntegralEquationSpec } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { SolveIntegralEquationSpec } from 'fastcalc/types';\n\nreturn { exported: typeof SolveIntegralEquationSpec, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-solveparametriccalculusoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "SolveParametricCalculusOptions",
+              "title": "SolveParametricCalculusOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { SolveParametricCalculusOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { SolveParametricCalculusOptions } from 'fastcalc/types';\n\nreturn { exported: typeof SolveParametricCalculusOptions, from: 'fastcalc/types' };"
+            },
+            {
               "id": "fastcalc-solvesystemoptions",
               "groupId": "fastcalc-types-options",
               "name": "SolveSystemOptions",
@@ -4101,6 +4563,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { SolveSystemOptions } from 'fastcalc/types';\n\nreturn { exported: typeof SolveSystemOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-solvetangentlinesoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "SolveTangentLinesOptions",
+              "title": "SolveTangentLinesOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { SolveTangentLinesOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { SolveTangentLinesOptions } from 'fastcalc/types';\n\nreturn { exported: typeof SolveTangentLinesOptions, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-svgrenderoptions",
@@ -4145,6 +4629,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { TableOptions } from 'fastcalc/types';\n\nreturn { exported: typeof TableOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-tangentlinemode",
+              "groupId": "fastcalc-types-options",
+              "name": "TangentLineMode",
+              "title": "TangentLineMode (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { TangentLineMode } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { TangentLineMode } from 'fastcalc/types';\n\nreturn { exported: typeof TangentLineMode, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-transforminput",
@@ -4328,6 +4834,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { AngleConversionUnit } from 'fastcalc/types';\n\nreturn { exported: typeof AngleConversionUnit, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-antiderivativeresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "AntiderivativeResult",
+              "title": "AntiderivativeResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { AntiderivativeResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { AntiderivativeResult } from 'fastcalc/types';\n\nreturn { exported: typeof AntiderivativeResult, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-baseentity",
@@ -4548,6 +5076,94 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { CoreEntityKind } from 'fastcalc/types';\n\nreturn { exported: typeof CoreEntityKind, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-crosssectionshape",
+              "groupId": "fastcalc-types-models-results",
+              "name": "CrossSectionShape",
+              "title": "CrossSectionShape (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { CrossSectionShape } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { CrossSectionShape } from 'fastcalc/types';\n\nreturn { exported: typeof CrossSectionShape, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-crosssectionvolumeresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "CrossSectionVolumeResult",
+              "title": "CrossSectionVolumeResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { CrossSectionVolumeResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { CrossSectionVolumeResult } from 'fastcalc/types';\n\nreturn { exported: typeof CrossSectionVolumeResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-derivativeresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "DerivativeResult",
+              "title": "DerivativeResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { DerivativeResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { DerivativeResult } from 'fastcalc/types';\n\nreturn { exported: typeof DerivativeResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-differentialresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "DifferentialResult",
+              "title": "DifferentialResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { DifferentialResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { DifferentialResult } from 'fastcalc/types';\n\nreturn { exported: typeof DifferentialResult, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-domaincondition",
@@ -4856,6 +5472,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { InequalitySolveResult } from 'fastcalc/types';\n\nreturn { exported: typeof InequalitySolveResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-integralequationresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "IntegralEquationResult",
+              "title": "IntegralEquationResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { IntegralEquationResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { IntegralEquationResult } from 'fastcalc/types';\n\nreturn { exported: typeof IntegralEquationResult, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-intervalopkind",
@@ -5296,6 +5934,50 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { NumberSetId } from 'fastcalc/types';\n\nreturn { exported: typeof NumberSetId, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-parametriccalculuscase",
+              "groupId": "fastcalc-types-models-results",
+              "name": "ParametricCalculusCase",
+              "title": "ParametricCalculusCase (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ParametricCalculusCase } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ParametricCalculusCase } from 'fastcalc/types';\n\nreturn { exported: typeof ParametricCalculusCase, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-parametriccalculusresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "ParametricCalculusResult",
+              "title": "ParametricCalculusResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ParametricCalculusResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ParametricCalculusResult } from 'fastcalc/types';\n\nreturn { exported: typeof ParametricCalculusResult, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-payload",
@@ -5870,6 +6552,50 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { SimplifiedExpressionResult } from 'fastcalc/types';\n\nreturn { exported: typeof SimplifiedExpressionResult, from: 'fastcalc/types' };"
             },
             {
+              "id": "fastcalc-symmetryaxisinfo",
+              "groupId": "fastcalc-types-models-results",
+              "name": "SymmetryAxisInfo",
+              "title": "SymmetryAxisInfo (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { SymmetryAxisInfo } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { SymmetryAxisInfo } from 'fastcalc/types';\n\nreturn { exported: typeof SymmetryAxisInfo, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-symmetrycenterinfo",
+              "groupId": "fastcalc-types-models-results",
+              "name": "SymmetryCenterInfo",
+              "title": "SymmetryCenterInfo (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { SymmetryCenterInfo } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { SymmetryCenterInfo } from 'fastcalc/types';\n\nreturn { exported: typeof SymmetryCenterInfo, from: 'fastcalc/types' };"
+            },
+            {
               "id": "fastcalc-systemsolveresult",
               "groupId": "fastcalc-types-models-results",
               "name": "SystemSolveResult",
@@ -5934,6 +6660,50 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { Table } from 'fastcalc/types';\n\nreturn { exported: typeof Table, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-tangentlineitem",
+              "groupId": "fastcalc-types-models-results",
+              "name": "TangentLineItem",
+              "title": "TangentLineItem (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { TangentLineItem } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { TangentLineItem } from 'fastcalc/types';\n\nreturn { exported: typeof TangentLineItem, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-tangentlinesresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "TangentLinesResult",
+              "title": "TangentLinesResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { TangentLinesResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { TangentLinesResult } from 'fastcalc/types';\n\nreturn { exported: typeof TangentLinesResult, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-textprimitive",
@@ -6088,6 +6858,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { TrigTransformResult } from 'fastcalc/types';\n\nreturn { exported: typeof TrigTransformResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-variationmodelcolumn",
+              "groupId": "fastcalc-types-models-results",
+              "name": "VariationModelColumn",
+              "title": "VariationModelColumn (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { VariationModelColumn } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { VariationModelColumn } from 'fastcalc/types';\n\nreturn { exported: typeof VariationModelColumn, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-verifyinequalityresult",
