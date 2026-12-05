@@ -1,7 +1,7 @@
 # Báo cáo Kiểm kê Toàn diện Các Đối tượng Giải tích (THCS → THPT → HSG → Olympic Toán) & Mức độ Đáp ứng của `fastcalc` v2.0.0
 
-> **Phạm vi đối chiếu:** Mã nguồn `packages/fastcalc` (`v2.0.0`, 134 public runtime symbols theo `docs/reference/api-surface.json`).
-> **Bản chất engine hiện tại:** Pure functional, kết hợp **Exact Symbolic/Algebraic Engine** (số hữu tỉ `BigRatMath`, căn thức chính xác `AlgScalar`, rút gọn/khai triển AST, đa thức 1 biến, giải PT/BPT/Hệ chính xác, tương giao tham số, cực trị SOS/miền giá trị $\Delta_x$, chứng minh BĐT sơ cấp, lượng giác symbolic, dãy số/truy hồi tuyến tính/CSC/CSN chính xác, đạo hàm & nguyên hàm bất định symbolic AST, phương trình vi phân/hàm ẩn tích phân, tiếp tuyến/BBT/đối xứng & biện luận tham số $m$, xuất LaTeX) và **Numeric-first Calculus Engine** (sai phân hữu hạn bậc 4, tích phân Simpson + Kahan, chia đôi *bisection*, *golden-section*, ODE RK4/Euler). Chưa hỗ trợ **số phức**, **chuỗi vô hạn tổng quát** và **giải tích nhiều biến vi tích phân**.
+> **Phạm vi đối chiếu:** Mã nguồn `packages/fastcalc` (`v2.0.0`, 137 public runtime symbols theo `docs/reference/api-surface.json`).
+> **Bản chất engine hiện tại:** Pure functional, kết hợp **Exact Symbolic/Algebraic Engine** (số hữu tỉ `BigRatMath`, căn thức chính xác `AlgScalar`, rút gọn/khai triển AST, đa thức 1 biến, giải PT/BPT/Hệ chính xác, tương giao tham số, cực trị SOS/miền giá trị $\Delta_x$, chứng minh BĐT sơ cấp, lượng giác symbolic, dãy số/truy hồi tuyến tính/CSC/CSN chính xác, **giới hạn dãy số & hàm số symbolic (liên hợp, L'Hôpital, 7 dạng vô định, thứ tự tăng trưởng), liên tục trên đoạn & Bolzano–Cauchy**, đạo hàm & nguyên hàm bất định symbolic AST, phương trình vi phân/hàm ẩn tích phân, tiếp tuyến/BBT/đối xứng & biện luận tham số $m$, xuất LaTeX) và **Numeric-first Calculus Engine** (sai phân hữu hạn bậc 4, tích phân Simpson + Kahan, chia đôi *bisection*, *golden-section*, ODE RK4/Euler). Chưa hỗ trợ **số phức**, **chuỗi vô hạn tổng quát** và **giải tích nhiều biến vi tích phân**.
 
 ---
 
@@ -20,11 +20,11 @@
 | Cấp độ / Nhóm chuyên đề | Tổng số đối tượng kiểm kê | ✅ Đã có | 🟡 Một phần | ❌ Chưa có | Ghi chú chính |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | **I. Tiền Giải tích (THCS)** | 24 | 24 | 0 | 0 | Phủ 100% THCS: số học `BigRat`, tập hợp số/khoảng, biểu thức/đa thức, giải PT/BPT/Hệ, Oxy, tương giao `(d)-(P)` tham số `m`, cực trị đại số & BĐT sơ cấp. |
-| **II. Giải tích THPT (10–12)** | 66 | 53 | 10 | 3 | Phủ 100% Hàm số đại cương, Biến đổi đồ thị, Dấu tam thức bậc hai, Quy hoạch tuyến tính, Lượng giác (Lớp 10–11), Dãy số/CSC/CSN (Lớp 11), **Đạo hàm, Vi phân & Khảo sát hàm số (Lớp 11–12)** và **Nguyên hàm, Tích phân & Ứng dụng (Lớp 12)**; còn 3 ❌ là giới hạn dãy số & số phức. |
-| **III. Chuyên đề HSG** | 29 | 2 | 7 | 20 | Có `gcd` & phân tích đa thức hữu tỉ, Taylor (dùng đạo hàm symbolic AST khi có biểu thức), ODE cấp 1, kiểm tra khả vi/tiếp tuyến. |
+| **II. Giải tích THPT (10–12)** | 66 | 58 | 6 | 2 | Phủ 100% Hàm số đại cương, Biến đổi đồ thị, Dấu tam thức bậc hai, Quy hoạch tuyến tính, Lượng giác (Lớp 10–11), Dãy số/CSC/CSN (Lớp 11), **Giới hạn & Tính liên tục (Lớp 11)**, **Đạo hàm, Vi phân & Khảo sát hàm số (Lớp 11–12)** và **Nguyên hàm, Tích phân & Ứng dụng (Lớp 12)**; còn 2 ❌ là số phức. |
+| **III. Chuyên đề HSG** | 29 | 2 | 8 | 19 | Có `gcd` & phân tích đa thức hữu tỉ, Taylor (dùng đạo hàm symbolic AST khi có biểu thức), L'Hôpital tự động trong `computeLimit`, ODE cấp 1, kiểm tra khả vi/tiếp tuyến. |
 | **IV. Giải tích Olympic & ĐH** | 28 | 0 | 2 | 26 | Chưa có chuỗi, tích phân suy rộng, giải tích nhiều biến, giải tích phức, biến phân. |
 | **V. Hạ tầng Toán & Đồ họa** | 8 | 2 | 6 | 0 | Parser bổ sung `cot/sec/csc/arccot/acot/cbrt/log2/round/trunc/frac` & chế độ góc `rad`/`deg`; `BigRatMath` & tầng Symbolic đại số + đạo hàm & nguyên hàm symbolic AST + LaTeX + `VariationModel` chuẩn SGK; thiếu CAS đa biến & Marching Squares. |
-| **Tổng cộng** | **155** | **81** | **25** | **49** | **~52% đầy đủ, ~16% một phần, ~32% chưa có** |
+| **Tổng cộng** | **155** | **86** | **22** | **47** | **~55% đầy đủ, ~14% một phần, ~30% chưa có** |
 
 ---
 
@@ -121,12 +121,12 @@
 
 | STT | Đối tượng / Chủ đề | Trạng thái | API / Thành phần liên quan | Ghi chú & Khoảng trống |
 | :-: | :--- | :---: | :--- | :--- |
-| 49 | Giới hạn dãy số $\lim_{n \to \infty} u_n$ | ❌ | — | Chưa có `Sequence`; có thể tạm giả lập qua `computeLimit(fn, { at: Infinity })` nhưng mất ngữ nghĩa rời rạc $n \in \mathbb{N}$. |
-| 50 | Giới hạn hàm số tại điểm $\lim_{x \to x_0} f(x)$ (trái, phải, hai bên) | 🟡 | `computeLimit` | Dùng lưới thu hẹp `h = 1e-2 .. 1e-7`. Dễ gặp sai số khử số học (*catastrophic cancellation*) với dạng $\frac{0}{0}$ phức tạp hoặc dao động $\sin(1/x)$. |
-| 51 | Giới hạn hàm số tại vô cực ($\pm \infty$) & giới hạn vô cực ($\pm \infty$) | 🟡 | `computeLimit` | Đánh giá tại `1e2 .. 1e6`; dễ sai với hàm tăng/giảm rất chậm (như $\ln x$) hoặc $\frac{e^x}{x^{100}}$ gây tràn số IEEE-754. |
-| 52 | Các dạng vô định ($\frac{0}{0}, \frac{\infty}{\infty}, 0\cdot\infty, \infty-\infty, 1^\infty, 0^0, \infty^0$) | 🟡 | `computeLimit` | Chỉ ước lượng số, chưa dùng L'Hôpital / khai triển chuỗi tự động nên thiếu ổn định ở cấp độ cao. |
-| 53 | Tính liên tục tại điểm & phân loại gián đoạn (bỏ được, bước nhảy, vô cực) | ✅ | `computeContinuity` | Phân loại rất rõ `'none' | 'removable' | 'jump' | 'infinite' | 'missing'` dựa trên `computeLimit` và $f(x_0)$. |
-| 54 | Tính liên tục trên khoảng/đoạn & Định lí Giá trị Trung gian (Bolzano-Cauchy) | 🟡 | `computeSolutionsAt` | Có tìm nghiệm bằng đổi dấu, nhưng chưa có API kiểm tra liên tục trên cả đoạn $[a, b]$. |
+| 49 | Giới hạn dãy số $\lim_{n \to \infty} u_n$ | ✅ | `computeSequenceLimit`, `createSequence` | Giải theo ngữ nghĩa rời rạc $n \in \mathbb{N}$: phân thức hữu tỉ, liên hợp căn bậc 2–3, tỉ số hàm mũ chủ đạo, dạng Euler $(1+a/n)^{bn}$, CSC/CSN, dãy truy hồi (kèm gia tốc Aitken $\Delta^2$), đan dấu $(-1)^n / \sin(k\pi n) / \cos(k\pi n)$ và định lí kẹp. |
+| 50 | Giới hạn hàm số tại điểm $\lim_{x \to x_0} f(x)$ (trái, phải, hai bên) | ✅ | `computeLimit`, `createPiecewise` | Giải symbolic rút gọn phân thức, liên hợp căn bậc 2–3, tách trị tuyệt đối một phía, L'Hôpital tự động (tới bậc 6), nhận diện dao động ($\sin(1/x)$) & định lí kẹp ($x\sin(1/x)$), nhánh `PiecewiseEntity` và fallback Richardson; xuất `exactValue`, `latex`, `method`. |
+| 51 | Giới hạn hàm số tại vô cực ($\pm \infty$) & giới hạn vô cực ($\pm \infty$) | ✅ | `computeLimit`, `computeAsymptotes` | Đổi biến $x = \pm 1/t$ bảo toàn dấu căn bậc chẵn/lẻ tại $\pm\infty$, khử mẫu $1/t$ trong thương chứa căn, thứ tự tăng trưởng $\ln^a x \ll x^b \ll c^x \ll e^{x^2}$ (tránh tràn số IEEE-754 với $e^x/x^{100}$), tỉ số tổng hàm mũ và giới hạn vô cực tại cực theo dấu một phía. |
+| 52 | Các dạng vô định ($\frac{0}{0}, \frac{\infty}{\infty}, 0\cdot\infty, \infty-\infty, 1^\infty, 0^0, \infty^0$) | ✅ | `computeLimit` | Khử symbolic đầy đủ cả 7 dạng vô định qua liên hợp, quy đồng phân thức, L'Hôpital tự động và logarit hóa $\exp(B\ln A)$, gắn nhãn `indeterminateForm` và xuất `exactValue` ($e^k$, phân số hữu tỉ). |
+| 53 | Tính liên tục tại điểm & phân loại gián đoạn (bỏ được, bước nhảy, vô cực) | ✅ | `computeContinuity` | Phân loại rõ `'none' \| 'removable' \| 'jump' \| 'infinite' \| 'missing'` dựa trên `computeLimit` symbolic và $f(x_0)$. |
+| 54 | Tính liên tục trên khoảng/đoạn & Định lí Giá trị Trung gian (Bolzano-Cauchy) | ✅ | `computeIntervalContinuity`, `verifyIntermediateValue` | `computeIntervalContinuity` kiểm tra TXĐ giải tích trên khoảng/đoạn $(a,b)$ / $[a,b]$ / nửa khoảng, dò điểm gián đoạn trong lòng đoạn (lỗ hổng, cực $\tan$/phân thức, bậc thang `floor`/`ceil`/`sign`, `piecewise`) và giới hạn 1 phía ở hai đầu mút, trả về `continuousIntervals` (`IntervalSetEntity`). `verifyIntermediateValue` kiểm chứng đồng thời tính liên tục trên $[a,b]$ và đổi dấu $(f(a)-c)(f(b)-c)\le 0$ (hoặc $f(x)=g(x)$) kèm chia đôi tìm `witnesses`. |
 
 ### 6. Hàm số Mũ & Lôgarit (Lớp 11–12)
 
@@ -225,7 +225,7 @@
 | 106 | Định lí Darboux (tính chất giá trị trung gian của đạo hàm) | ❌ | — | Chưa có. |
 | 107 | Khai triển Taylor – Maclaurin $P_n(x)$ | 🟡 | `computeTaylor` | Có sẵn cho bậc `0 <= degree <= 8` xung quanh `at: x0`. **Hạn chế lớn:** tính bằng sai phân hữu hạn bậc $k$ nên sai số làm tròn tăng nhanh từ bậc 5–8; không xuất biểu thức symbolic. |
 | 108 | Đánh giá phần dư Taylor (dạng Lagrange / Peano / tích phân) | ❌ | — | Chưa ước lượng cận sai số $|R_n(x)|$. |
-| 109 | Quy tắc L'Hôpital (tính giới hạn lặp qua đạo hàm) | ❌ | — | Chưa có (do không có đạo hàm symbolic). |
+| 109 | Quy tắc L'Hôpital (tính giới hạn lặp qua đạo hàm) | 🟡 | `computeLimit`, `computeDerivative` | Tích hợp tự động L'Hôpital symbolic (tới bậc 6) trong `computeLimit` cho các dạng $0/0, \infty/\infty, 0\cdot\infty, 1^\infty, 0^0, \infty^0$; chưa có API riêng xuất từng bước biến đổi L'Hôpital. |
 | 110 | Đa thức nội suy Lagrange, Newton & Đa thức Chebyshev | 🟡 | `createSpline` | Mới có nội suy Catmull-Rom (`createSpline`); chưa có nội suy đa thức Lagrange/Newton hay đa thức trực giao Chebyshev/Legendre. |
 | 111 | Định lí Sturm (đếm chính xác số nghiệm thực phân biệt của đa thức trên $(a, b]$) | ❌ | — | Chưa có (hiện dùng quét lưới số nên có thể sót nghiệm bội chẵn hoặc 2 nghiệm cực gần nhau). |
 | 112 | Định lí Gauss–Lucas (vị trí nghiệm đạo hàm trong bao lồi nghiệm đa thức) | ❌ | — | Chưa có. |

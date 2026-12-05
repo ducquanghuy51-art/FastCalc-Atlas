@@ -115,6 +115,24 @@ test('Wave 14 STT 49 computeSequenceLimit: discrete alternation, squeeze, recurr
   const cbConv = computeSequenceLimit((n) => (3 * n + 1) / (n + 2));
   assert.equal(cbConv.status, 'finite');
   assertClose(cbConv.value, 3, 1e-4);
+
+  // 0*inf and radical quotient normalization at n -> +Infinity
+  const nRadDiff = computeSequenceLimit('n * (sqrt(n^2 + 1) - n)');
+  assert.equal(nRadDiff.status, 'finite');
+  assert.equal(nRadDiff.method, 'symbolic');
+  assert.equal(nRadDiff.exactValue?.exact, '1/2');
+  assertClose(nRadDiff.value, 0.5, 1e-10);
+
+  const nSinInv = computeSequenceLimit('n * sin(1/n)');
+  assert.equal(nSinInv.status, 'finite');
+  assert.equal(nSinInv.method, 'symbolic');
+  assertClose(nSinInv.value, 1, 1e-10);
+
+  const radQuot = computeSequenceLimit('(sqrt(4*n^2 + 1) - n) / (2*n + 1)');
+  assert.equal(radQuot.status, 'finite');
+  assert.equal(radQuot.method, 'symbolic');
+  assert.equal(radQuot.exactValue?.exact, '1/2');
+  assertClose(radQuot.value, 0.5, 1e-10);
 });
 
 test('Wave 14 STT 50 & 52 computeLimit: point limits, 0/0 radicals, trig, oscillation & squeeze', () => {
@@ -184,6 +202,21 @@ test('Wave 14 STT 50 & 52 computeLimit: point limits, 0/0 radicals, trig, oscill
   const cPw = computeLimit(pw, { at: 1 });
   assert.equal(cPw.exists, true);
   assertClose(cPw.value, 2, 1e-8);
+
+  // Symbolic one-sided abs() resolution
+  const absRight = computeLimit('abs(x - 2)/(x - 2)', { at: 2, direction: 'right' });
+  assert.equal(absRight.exists, true);
+  assert.equal(absRight.method, 'symbolic');
+  assert.equal(absRight.exactValue?.exact, '1');
+  const absLeft = computeLimit('abs(x - 2)/(x - 2)', { at: 2, direction: 'left' });
+  assert.equal(absLeft.exists, true);
+  assert.equal(absLeft.method, 'symbolic');
+  assert.equal(absLeft.exactValue?.exact, '-1');
+  const absBoth = computeLimit('abs(x - 2)/(x - 2)', { at: 2 });
+  assert.equal(absBoth.exists, false);
+  assert.equal(absBoth.status, 'does-not-exist');
+  assert.equal(absBoth.left, -1);
+  assert.equal(absBoth.right, 1);
 });
 
 test('Wave 14 STT 51 & 52 computeLimit: infinity, growth dominance & all 7 indeterminate forms', () => {
@@ -218,6 +251,12 @@ test('Wave 14 STT 51 & 52 computeLimit: infinity, growth dominance & all 7 indet
   const radNegInf = computeLimit('sqrt(4*x^2 + 3*x) + 2*x', { at: -Infinity });
   assert.equal(radNegInf.exists, true);
   assertClose(radNegInf.value, -0.75, 1e-8);
+
+  const radQuotNegInf = computeLimit('(sqrt(x^2 + 1) - x)/(x + 1)', { at: -Infinity });
+  assert.equal(radQuotNegInf.exists, true);
+  assert.equal(radQuotNegInf.method, 'symbolic');
+  assert.equal(radQuotNegInf.exactValue?.exact, '-2');
+  assertClose(radQuotNegInf.value, -2, 1e-10);
 
   // 0 * inf: x * ln(x) as x -> 0+ -> 0
   const zeroTimesInf = computeLimit('x * ln(x)', { at: 0, direction: 'right' });

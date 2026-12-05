@@ -748,10 +748,10 @@ export const fastcalcLibrary: JsLibrary = {
               "id": "fastcalc-computelimit",
               "groupId": "fastcalc-compute-metrics",
               "name": "computeLimit",
-              "title": "computeLimit (fastcalc)",
+              "title": "Tính giới hạn hàm số symbolic & khử 7 dạng vô định (L'Hôpital / liên hợp)",
               "kind": "function",
               "subpath": "fastcalc",
-              "summary": "Biểu tượng function thuộc nhóm compute-metrics, export từ \"fastcalc\".",
+              "summary": "Tính giới hạn hữu hạn/vô cực tại điểm x₀± hoặc ±∞: rút gọn phân thức, liên hợp căn bậc 2–3, quy tắc L'Hôpital, thứ tự tăng trưởng eˣ ≫ xᵇ ≫ lnᵃ x, định lí kẹp, phát hiện dao động sin(1/x) và khử cả 7 dạng vô định (0/0, ∞/∞, 0·∞, ∞-∞, 1^∞, 0⁰, ∞⁰).",
               "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
               "modules": [
                 {
@@ -761,10 +761,10 @@ export const fastcalcLibrary: JsLibrary = {
               ],
               "relatedApis": [],
               "syntax": {
-                "signature": "import { computeLimit } from 'fastcalc';",
+                "signature": "computeLimit(target: EvaluableTarget, options: ComputeLimitOptions): LimitResult",
                 "parameters": []
               },
-              "exampleCode": "import { createFunction, computeLimit } from 'fastcalc';\n\nconst sinc = createFunction('sin(x) / x', { id: 'sincFn' });\nconst lim = computeLimit(sinc, { at: 0, direction: 'both' });\nreturn { exists: lim.exists, value: lim.value };"
+              "exampleCode": "import { computeLimit } from 'fastcalc';\n\nconst zeroZero = computeLimit('(sqrt(x + 3) - 2)/(x - 1)', { at: 1 });\nconst trig = computeLimit('(x - sin(x))/x^3', { at: 0 });\nconst infDom = computeLimit('exp(x)/x^100', { at: Infinity });\nconst radNegInf = computeLimit('sqrt(4*x^2 + 3*x) + 2*x', { at: -Infinity });\nconst oneInf = computeLimit('(1 + 3/x)^(2*x)', { at: Infinity });\nconst osc = computeLimit('sin(1/x)', { at: 0 });\nreturn {\n  radicalZeroZero: zeroZero.exactValue?.exact,\n  trigLhopital: trig.exactValue?.exact,\n  expDominates: infDom.value,\n  radNegInf: radNegInf.exactValue?.exact,\n  oneInfExact: oneInf.exactValue?.exact,\n  oscStatus: osc.status,\n};"
             },
             {
               "id": "fastcalc-computelinerelation",
@@ -1085,10 +1085,10 @@ export const fastcalcLibrary: JsLibrary = {
               "id": "fastcalc-computecontinuity",
               "groupId": "fastcalc-compute-algorithms",
               "name": "computeContinuity",
-              "title": "computeContinuity (fastcalc)",
+              "title": "Xét tính liên tục & phân loại điểm gián đoạn tại x₀",
               "kind": "function",
               "subpath": "fastcalc",
-              "summary": "Biểu tượng function thuộc nhóm compute-algorithms, export từ \"fastcalc\".",
+              "summary": "Kiểm tra f(x₀) và giới hạn trái/phải symbolic tại x₀ để kết luận hàm liên tục hay gián đoạn loại khử được (removable), bước nhảy (jump), vô cực (infinite) hoặc thiếu giá trị (missing).",
               "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
               "modules": [
                 {
@@ -1098,10 +1098,10 @@ export const fastcalcLibrary: JsLibrary = {
               ],
               "relatedApis": [],
               "syntax": {
-                "signature": "import { computeContinuity } from 'fastcalc';",
+                "signature": "computeContinuity(target: EvaluableTarget, options: ComputeContinuityOptions): ContinuityResult",
                 "parameters": []
               },
-              "exampleCode": "import { createPiecewise, computeContinuity } from 'fastcalc';\n\nconst stepFn = createPiecewise([\n  { range: [-3, 1], expr: 'x + 1' },\n  { range: [1, 4], expr: 'x + 3' },\n], { id: 'jumpFn' });\nconst res = computeContinuity(stepFn, { at: 1 });\nreturn { continuous: res.continuous, discontinuityType: res.discontinuityType };"
+              "exampleCode": "import { computeContinuity, createPiecewise } from 'fastcalc';\n\nconst removable = computeContinuity('(x^2 - 1)/(x - 1)', { at: 1 });\nconst pole = computeContinuity('1/(x - 2)', { at: 2 });\nconst pw = createPiecewise([\n  { condition: (x) => x < 1, expr: '2*x' },\n  { condition: (x) => x >= 1, expr: 'x + 5' },\n]);\nconst jump = computeContinuity(pw, { at: 1 });\nreturn {\n  removableType: removable.discontinuityType,\n  removableLimits: [removable.leftLimit, removable.rightLimit],\n  poleType: pole.discontinuityType,\n  jumpType: jump.discontinuityType,\n  jumpLimits: [jump.leftLimit, jump.rightLimit],\n};"
             },
             {
               "id": "fastcalc-computecoord2d",
@@ -1278,6 +1278,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { createFunction, computeIntegral } from 'fastcalc';\n\nconst expBell = createFunction('exp(-x^2)', { id: 'gaussIntegrand' });\nconst res = computeIntegral(expBell, { range: [0, 1], steps: 100 });\nreturn { value: Number(res.value.toFixed(4)), steps: res.steps };"
+            },
+            {
+              "id": "fastcalc-computeintervalcontinuity",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "computeIntervalContinuity",
+              "title": "Xét tính liên tục trên khoảng (a, b) hoặc đoạn [a, b]",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Phân tích tập xác định symbolic, điểm gián đoạn trong (a, b) (lỗ hổng, tiệm cận tan/phân thức, hàm bậc thang floor, ghép nhánh piecewise) và giới hạn một phía tại hai đầu mút [a, b], xuất kèm các khoảng liên tục IntervalSetEntity.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "computeIntervalContinuity(target: ScalarTarget, options: ComputeIntervalContinuityOptions): IntervalContinuityResult",
+                "parameters": []
+              },
+              "exampleCode": "import { computeIntervalContinuity } from 'fastcalc';\n\nconst hole = computeIntervalContinuity('(x^2 - 1)/(x - 1)', { range: [0, 2] });\nconst sqrtClosed = computeIntervalContinuity('sqrt(x)', { range: [0, 4] });\nconst stepFn = computeIntervalContinuity('floor(x)', { range: [0.2, 2.5] });\nreturn {\n  holeContinuous: hole.continuous,\n  holeAt: hole.discontinuities[0]?.at,\n  holeIntervals: hole.continuousIntervals.notation,\n  sqrtClosedContinuous: sqrtClosed.continuous,\n  floorJumps: stepFn.discontinuities.map((d) => d.at),\n};"
             },
             {
               "id": "fastcalc-computeintervalop",
@@ -1608,6 +1630,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { computeSequenceAnalysis } from 'fastcalc';\n\nconst rational = computeSequenceAnalysis('(2*n + 1)/(n + 1)');\nconst ap = computeSequenceAnalysis('3*n - 2');\nreturn {\n  rationalMono: rational.monotonicity,\n  rationalProof: rational.monotonicityProof,\n  rationalBounds: [rational.lowerBound?.exact, rational.upperBound?.exact],\n  rationalBounded: rational.isBounded,\n  apDetected: ap.isArithmetic,\n  apDiff: ap.arithmeticDiff?.exact,\n};"
+            },
+            {
+              "id": "fastcalc-computesequencelimit",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "computeSequenceLimit",
+              "title": "Tính giới hạn dãy số lim(n→∞) uₙ theo ngữ nghĩa rời rạc n ∈ ℕ",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Giải chính xác giới hạn dãy phân thức hữu tỉ, hiệu căn thức liên hợp, tỉ số hàm mũ chủ đạo, dạng Euler (1 + a/n)^(bn), CSC/CSN, dãy đan dấu (-1)ⁿ / sin(kπn), hệ thức truy hồi và định lí kẹp.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "computeSequenceLimit(target: SequenceTarget, options?: ComputeSequenceLimitOptions): SequenceLimitResult",
+                "parameters": []
+              },
+              "exampleCode": "import { computeSequenceLimit, createSequence } from 'fastcalc';\n\nconst rat = computeSequenceLimit('(2*n^2 + 3*n - 1)/(5*n^2 + 4)');\nconst rad = computeSequenceLimit('sqrt(n^2 + 3*n) - n');\nconst exp = computeSequenceLimit('(3^n + 2*4^n)/(4^(n + 1) - 5*2^n)');\nconst euler = computeSequenceLimit('(1 + 2/n)^(3*n)');\nconst rec = createSequence({ recurrence: '0.5*u + 3', initial: [0] });\nconst osc = computeSequenceLimit('(-1)^n');\nreturn {\n  ratExact: rat.exactValue?.exact,\n  radValue: rad.value,\n  expExact: exp.exactValue?.exact,\n  eulerApprox: Number(euler.value?.toFixed(4)),\n  recLimit: computeSequenceLimit(rec).value,\n  oscStatus: osc.status,\n};"
             },
             {
               "id": "fastcalc-computesolid",
@@ -2224,6 +2268,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { verifyInequality } from 'fastcalc';\n\nconst sos = verifyInequality('a^2 + b^2 + c^2 >= a*b + b*c + c*a');\nconst nesbitt = verifyInequality('a/(b + c) + b/(c + a) + c/(a + b) >= 3/2', {\n  constraints: ['a > 0', 'b > 0', 'c > 0'],\n});\nconst amgm = verifyInequality({ theorem: 'am-gm', terms: [2, 8] });\nreturn {\n  sosHolds: sos.holds,\n  sosProof: sos.sosDecomposition,\n  nesbittMethod: nesbitt.method,\n  amgmBounds: amgm.evaluatedBounds,\n};"
+            },
+            {
+              "id": "fastcalc-verifyintermediatevalue",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "verifyIntermediateValue",
+              "title": "Kiểm chứng định lí Giá trị Trung gian (Bolzano–Cauchy) & dò nghiệm",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Kiểm tra tính liên tục trên đoạn đóng [a, b] và điều kiện đổi dấu (f(a) - c)(f(b) - c) ≤ 0 để khẳng định tồn tại nghiệm f(x) = c hoặc f(x) = g(x), đồng thời chia đôi tìm nghiệm minh chứng (witnesses) chính xác.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "verifyIntermediateValue(target: ScalarTarget, options: VerifyIntermediateValueOptions): IntermediateValueResult",
+                "parameters": []
+              },
+              "exampleCode": "import { verifyIntermediateValue } from 'fastcalc';\n\nconst cubic = verifyIntermediateValue('x^3 - 3*x + 1', { range: [0, 1] });\nconst cosEqX = verifyIntermediateValue('cos(x)', { range: [0, 1], rhs: 'x' });\nconst pole = verifyIntermediateValue('1/(x - 1)', { range: [0, 2] });\nreturn {\n  cubicHolds: cubic.holds,\n  cubicWitness: Number(cubic.witnesses[0]?.toFixed(6)),\n  cosWitness: Number(cosEqX.witnesses[0]?.toFixed(6)),\n  poleContinuous: pole.continuousOnClosedInterval,\n  poleHolds: pole.holds,\n};"
             }
           ]
         },
@@ -3377,6 +3443,28 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { ComputeDifferentialOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeDifferentialOptions, from: 'fastcalc/types' };"
             },
             {
+              "id": "fastcalc-computeintervalcontinuityoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "ComputeIntervalContinuityOptions",
+              "title": "ComputeIntervalContinuityOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ComputeIntervalContinuityOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ComputeIntervalContinuityOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeIntervalContinuityOptions, from: 'fastcalc/types' };"
+            },
+            {
               "id": "fastcalc-computeperiodoptions",
               "groupId": "fastcalc-types-options",
               "name": "ComputePeriodOptions",
@@ -3441,6 +3529,28 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { ComputeRangeOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeRangeOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-computesequencelimitoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "ComputeSequenceLimitOptions",
+              "title": "ComputeSequenceLimitOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ComputeSequenceLimitOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ComputeSequenceLimitOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ComputeSequenceLimitOptions, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-contextoptions",
@@ -4763,6 +4873,28 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { VerifyInequalityOptions } from 'fastcalc/types';\n\nreturn { exported: typeof VerifyInequalityOptions, from: 'fastcalc/types' };"
             },
             {
+              "id": "fastcalc-verifyintermediatevalueoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "VerifyIntermediateValueOptions",
+              "title": "VerifyIntermediateValueOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { VerifyIntermediateValueOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { VerifyIntermediateValueOptions } from 'fastcalc/types';\n\nreturn { exported: typeof VerifyIntermediateValueOptions, from: 'fastcalc/types' };"
+            },
+            {
               "id": "fastcalc-viewportoptions",
               "groupId": "fastcalc-types-options",
               "name": "ViewportOptions",
@@ -5494,6 +5626,72 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { IntegralEquationResult } from 'fastcalc/types';\n\nreturn { exported: typeof IntegralEquationResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-intermediatevalueresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "IntermediateValueResult",
+              "title": "IntermediateValueResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { IntermediateValueResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { IntermediateValueResult } from 'fastcalc/types';\n\nreturn { exported: typeof IntermediateValueResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-intervalcontinuityresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "IntervalContinuityResult",
+              "title": "IntervalContinuityResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { IntervalContinuityResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { IntervalContinuityResult } from 'fastcalc/types';\n\nreturn { exported: typeof IntervalContinuityResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-intervaldiscontinuitypoint",
+              "groupId": "fastcalc-types-models-results",
+              "name": "IntervalDiscontinuityPoint",
+              "title": "IntervalDiscontinuityPoint (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { IntervalDiscontinuityPoint } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { IntervalDiscontinuityPoint } from 'fastcalc/types';\n\nreturn { exported: typeof IntervalDiscontinuityPoint, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-intervalopkind",
@@ -6484,6 +6682,50 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { SequenceEntity } from 'fastcalc/types';\n\nreturn { exported: typeof SequenceEntity, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-sequencelimitresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "SequenceLimitResult",
+              "title": "SequenceLimitResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { SequenceLimitResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { SequenceLimitResult } from 'fastcalc/types';\n\nreturn { exported: typeof SequenceLimitResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-sequencelimitstatus",
+              "groupId": "fastcalc-types-models-results",
+              "name": "SequenceLimitStatus",
+              "title": "SequenceLimitStatus (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { SequenceLimitStatus } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { SequenceLimitStatus } from 'fastcalc/types';\n\nreturn { exported: typeof SequenceLimitStatus, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-sequencemonotonicity",

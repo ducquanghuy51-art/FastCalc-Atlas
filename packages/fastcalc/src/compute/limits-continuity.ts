@@ -637,6 +637,157 @@ function pullPositivePowerFromSqrtOrCbrt(
   return node;
 }
 
+function getVarPowerFactor(node: ExprNode, variable: string): number {
+  const s = simplifyCalculusAst(node);
+  if (s.kind === 'ident' && s.name === variable) return 1;
+  if (s.kind === 'unary') return getVarPowerFactor(s.arg, variable);
+  if (s.kind === 'binary') {
+    if (s.op === '^' && s.left.kind === 'ident' && s.left.name === variable) {
+      const r = tryNodeRat(s.right);
+      if (r && r.den === 1n && r.num >= 1n && r.num <= 20n) {
+        return Number(r.num);
+      }
+    }
+    if (s.op === '*') {
+      return getVarPowerFactor(s.left, variable) + getVarPowerFactor(s.right, variable);
+    }
+    if (s.op === '+' || s.op === '-') {
+      const pl = getVarPowerFactor(s.left, variable);
+      const pr = getVarPowerFactor(s.right, variable);
+      return Math.min(pl, pr);
+    }
+  }
+  return 0;
+}
+
+function stripVarPowerFactor(node: ExprNode, variable: string, power: number): ExprNode {
+  if (power <= 0) return node;
+  const s = simplifyCalculusAst(node);
+  if (s.kind === 'ident' && s.name === variable && power === 1) {
+    return { kind: 'number', value: 1 };
+  }
+  if (s.kind === 'unary' && s.op === '-') {
+    return negAst(stripVarPowerFactor(s.arg, variable, power));
+  }
+  if (s.kind === 'binary') {
+    if (s.op === '^' && s.left.kind === 'ident' && s.left.name === variable) {
+      const r = tryNodeRat(s.right);
+      if (r && r.den === 1n && Number(r.num) >= power) {
+        const rem = Number(r.num) - power;
+        if (rem === 0) return { kind: 'number', value: 1 };
+        if (rem === 1) return { kind: 'ident', name: variable };
+        return powAst({ kind: 'ident', name: variable }, { kind: 'number', value: rem });
+      }
+    }
+    if (s.op === '*') {
+      const pl = getVarPowerFactor(s.left, variable);
+      if (pl >= power) {
+        return mulAst(stripVarPowerFactor(s.left, variable, power), s.right);
+      }
+      const rem = power - pl;
+      return mulAst(stripVarPowerFactor(s.left, variable, pl), stripVarPowerFactor(s.right, variable, rem));
+    }
+    if (s.op === '+' || s.op === '-') {
+      const l = stripVarPowerFactor(s.left, variable, power);
+      const r = stripVarPowerFactor(s.right, variable, power);
+      return s.op === '+' ? addAst(l, r) : subAst(l, r);
+    }
+  }
+  return divAst(
+    s,
+    power === 1 ? { kind: 'ident', name: variable } : powAst({ kind: 'ident', name: variable }, { kind: 'number', value: power }),
+  );
+}
+
+function combineSingleFrac(
+  node: ExprNode,
+  variable: string,
+): { readonly num: ExprNode; readonly den: ExprNode; readonly hasFrac: boolean } {
+  if (node.kind === 'binary' && node.op === '/') {
+    const l = combineSingleFrac(node.left, variable);
+    const r = combineSingleFrac(node.right, variable);
+    return {
+      num: mulAst(l.num, r.den),
+      den: mulAst(l.den, r.num),
+      hasFrac: true,
+    };
+  }
+  if (node.kind === 'unary' && node.op === '-') {
+    const inner = combineSingleFrac(node.arg, variable);
+    return { num: negAst(inner.num), den: inner.den, hasFrac: inner.hasFrac };
+  }
+  if (node.kind === 'binary' && (node.op === '+' || node.op === '-')) {
+    const l = combineSingleFrac(node.left, variable);
+    const r = combineSingleFrac(node.right, variable);
+    if (l.hasFrac || r.hasFrac) {
+      if (astEquals(l.den, r.den)) {
+        return {
+          num: node.op === '+' ? addAst(l.num, r.num) : subAst(l.num, r.num),
+          den: l.den,
+          hasFrac: true,
+        };
+      }
+      const num =
+        node.op === '+'
+          ? addAst(mulAst(l.num, r.den), mulAst(r.num, l.den))
+          : subAst(mulAst(l.num, r.den), mulAst(r.num, l.den));
+      return { num, den: mulAst(l.den, r.den), hasFrac: true };
+    }
+  }
+  if (node.kind === 'binary' && node.op === '*') {
+    const l = combineSingleFrac(node.left, variable);
+    const r = combineSingleFrac(node.right, variable);
+    if (l.hasFrac || r.hasFrac) {
+      return { num: mulAst(l.num, r.num), den: mulAst(l.den, r.den), hasFrac: true };
+    }
+  }
+  return { num: node, den: { kind: 'number', value: 1 }, hasFrac: false };
+}
+
+function normalizeTransformedInfExpr(node: ExprNode, tVar: string): ExprNode {
+  if (node.kind !== 'binary' || (node.op !== '+' && node.op !== '-' && node.op !== '*' && node.op !== '/')) {
+    return node;
+  }
+  const combined = combineSingleFrac(node, tVar);
+  if (!combined.hasFrac) return node;
+  const pNum = getVarPowerFactor(combined.num, tVar);
+  const pDen = getVarPowerFactor(combined.den, tVar);
+  const common = Math.min(pNum, pDen);
+  const numClean = common > 0 ? stripVarPowerFactor(combined.num, tVar, common) : combined.num;
+  const denClean = common > 0 ? stripVarPowerFactor(combined.den, tVar, common) : combined.den;
+  return divAst(numClean, denClean);
+}
+
+function resolveAbsOneSided(
+  node: ExprNode,
+  variable: string,
+  at: number,
+  dir: 'left' | 'right',
+): ExprNode {
+  if (node.kind === 'call' && node.name === 'abs' && containsVar(node.arg, variable)) {
+    const inner = resolveAbsOneSided(node.arg, variable, at, dir);
+    const sgn = sampleSignNear(inner, variable, at, dir);
+    if (sgn === 1) return inner;
+    if (sgn === -1) return negAst(inner);
+    return { kind: 'call', name: 'abs', arg: inner };
+  }
+  if (node.kind === 'unary') {
+    return { kind: 'unary', op: node.op, arg: resolveAbsOneSided(node.arg, variable, at, dir) };
+  }
+  if (node.kind === 'call') {
+    return { kind: 'call', name: node.name, arg: resolveAbsOneSided(node.arg, variable, at, dir) };
+  }
+  if (node.kind === 'binary') {
+    return {
+      kind: 'binary',
+      op: node.op,
+      left: resolveAbsOneSided(node.left, variable, at, dir),
+      right: resolveAbsOneSided(node.right, variable, at, dir),
+    };
+  }
+  return node;
+}
+
 // ============================================================================
 // Conjugate Rationalization for Radical Differences (∞ - ∞ and 0 / 0)
 // ============================================================================
@@ -1232,7 +1383,8 @@ function solveLimitFromAst(
   lhopitalCount = 0,
 ): OneSidedEval | null {
   if (depth >= MAX_LIMIT_DEPTH) return null;
-  const s = simplifyCalculusAst(ast);
+  const absResolved = resolveAbsOneSided(ast, variable, at, dir);
+  const s = simplifyCalculusAst(absResolved);
 
   // 0. Constant expression
   if (!containsVar(s, variable)) {
@@ -1281,21 +1433,34 @@ function solveLimitFromAst(
       }
     }
 
+    // Sub x = (±1)/t as t -> 0+ first when radicals appear in quotient/product without exp/ln dominance
+    const tVar = '__lim_t';
+    const invExpr: ExprNode =
+      at === Infinity
+        ? { kind: 'binary', op: '/', left: { kind: 'number', value: 1 }, right: { kind: 'ident', name: tVar } }
+        : { kind: 'binary', op: '/', left: { kind: 'number', value: -1 }, right: { kind: 'ident', name: tVar } };
+    const subbedRaw = pullPositivePowerFromSqrtOrCbrt(substituteAstVar(s, variable, invExpr), tVar);
+    const subbedNorm = normalizeTransformedInfExpr(subbedRaw, tVar);
+
+    if (s.kind === 'binary' && s.op === '/' && hasRadicalNode(s) && !astEquals(subbedNorm, subbedRaw)) {
+      const normRes = solveLimitFromAst(subbedNorm, tVar, 0, 'right', depth + 1, lhopitalCount);
+      if (normRes) return normRes;
+    }
+
     // Check oscillation directly (e.g. sin(x)) or quotient with exp/dominance before t = ±1/x transform
     if (s.kind === 'binary' && s.op === '/') {
       const qInf = solveQuotientLimit(s.left, s.right, variable, at, dir, depth + 1, lhopitalCount);
       if (qInf) return qInf;
     }
 
-    // Sub x = (±1)/t as t -> 0+ (helps radicals like sqrt(x^2+x)-x, x*sin(1/x), (1+a/x)^(b*x), x^(1/x))
-    const tVar = '__lim_t';
-    const invExpr: ExprNode =
-      at === Infinity
-        ? { kind: 'binary', op: '/', left: { kind: 'number', value: 1 }, right: { kind: 'ident', name: tVar } }
-        : { kind: 'binary', op: '/', left: { kind: 'number', value: -1 }, right: { kind: 'ident', name: tVar } };
-    const subbed = pullPositivePowerFromSqrtOrCbrt(substituteAstVar(s, variable, invExpr), tVar);
-    // Avoid infinite loop if substitution didn't become simpler or has exp(-1/t) without quotient growth check above
-    const subRes = solveLimitFromAst(subbed, tVar, 0, 'right', depth + 1, lhopitalCount);
+    const subRes = solveLimitFromAst(
+      !astEquals(subbedNorm, subbedRaw) ? subbedNorm : subbedRaw,
+      tVar,
+      0,
+      'right',
+      depth + 1,
+      lhopitalCount,
+    );
     if (subRes) return subRes;
   }
 
@@ -1527,13 +1692,19 @@ function solveLimitFromAst(
           (l.status === 'finite' && Math.abs(l.value!) <= 1e-13 && r.status === 'infinite') ||
           (r.status === 'finite' && Math.abs(r.value!) <= 1e-13 && l.status === 'infinite')
         ) {
-          // 0 * inf -> rewrite as quotient A / (1 / B), prioritizing ln/asin/acos/atan in numerator!
-          const putLeftOnTop =
-            (s.left.kind === 'call' && (s.left.name === 'ln' || s.left.name === 'log' || s.left.name === 'atan' || s.left.name === 'asin' || s.left.name === 'acos')) ||
-            !(s.right.kind === 'call' && (s.right.name === 'ln' || s.right.name === 'log' || s.right.name === 'atan' || s.right.name === 'asin' || s.right.name === 'acos'));
-          const top = putLeftOnTop ? s.left : s.right;
-          const bot = putLeftOnTop ? s.right : s.left;
-          const invBot = divAst({ kind: 'number', value: 1 }, bot);
+          // 0 * inf -> rewrite as quotient zeroFactor / (1 / infFactor), unless infFactor is ln/log/atan/asin/acos
+          const isLogOrInvTrig = (n: ExprNode) =>
+            n.kind === 'call' && (n.name === 'ln' || n.name === 'log' || n.name === 'log2' || n.name === 'atan' || n.name === 'asin' || n.name === 'acos');
+          const leftIsZero = l.status === 'finite';
+          const infNode = leftIsZero ? s.right : s.left;
+          const zeroNode = leftIsZero ? s.left : s.right;
+          const putInfOnTop = isLogOrInvTrig(infNode);
+          const top = putInfOnTop ? infNode : zeroNode;
+          const bot = putInfOnTop ? zeroNode : infNode;
+          const invBot =
+            bot.kind === 'binary' && bot.op === '/'
+              ? divAst(bot.right, bot.left)
+              : divAst({ kind: 'number', value: 1 }, bot);
           const qRes = solveQuotientLimit(top, invBot, variable, at, dir, depth + 1, lhopitalCount);
           if (qRes) return { ...qRes, indeterminateForm: '0*inf' };
         }
