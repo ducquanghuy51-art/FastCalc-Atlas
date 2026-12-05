@@ -1819,3 +1819,64 @@ export interface IntermediateValueResult {
   readonly reason: string;
 }
 
+// ============================================================================
+// Wave 15: Exponential & Logarithmic Equations & Inequalities
+// ============================================================================
+
+export type ExpLogEquationType =
+  | 'basic-exp'
+  | 'same-base-exp'
+  | 'logarithmic-method'
+  | 'substitution-exp'
+  | 'homogeneous-exp'
+  | 'conjugate-exp'
+  | 'basic-log'
+  | 'same-base-log'
+  | 'change-base-log'
+  | 'substitution-log'
+  | 'mixed-exp-log'
+  | 'monotonicity'
+  | 'product'
+  | 'constant';
+
+export interface ExpLogEquationOptions {
+  readonly variable?: string | undefined;
+  readonly range?: readonly [number, number] | undefined;
+  readonly tolerance?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ExpLogEquationResult {
+  readonly kind: 'exp-log-equation-solution';
+  readonly variable: string;
+  readonly equationType: ExpLogEquationType;
+  readonly status: EquationSolutionStatus;
+  readonly normalizedExpr: string;
+  readonly latex: string;
+  readonly domain: IntervalSetEntity;
+  readonly domainConditions: readonly string[];
+  readonly excludedValues: readonly ExactScalar[];
+  readonly solutions: readonly ExactScalar[];
+  readonly extraneousRoots: readonly ExactScalar[];
+  readonly solutionSet: IntervalSetEntity;
+}
+
+export interface ExpLogInequalityOptions {
+  readonly variable?: string | undefined;
+  readonly range?: readonly [number, number] | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ExpLogInequalityResult {
+  readonly kind: 'exp-log-inequality-solution';
+  readonly variable: string;
+  readonly isSystem: boolean;
+  readonly domain: IntervalSetEntity;
+  readonly domainConditions: readonly string[];
+  readonly solutionSet: IntervalSetEntity;
+  readonly criticalPoints: readonly ExactScalar[];
+  readonly signSegments: readonly InequalitySignSegment[];
+  readonly notation: string;
+  readonly latex: string;
+  readonly contains: (x: number) => boolean;
+}

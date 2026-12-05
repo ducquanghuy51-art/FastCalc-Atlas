@@ -18,6 +18,8 @@ import {
   compileExpression,
   evaluateAst,
   extractVariables,
+  getCallArgs,
+  makeCallNode,
   parseExpression,
   type ExprNode,
 } from '../internal/parser/index.js';
@@ -553,7 +555,7 @@ function substituteParamValueInAst(node: ExprNode, paramVar: string, val: BigRat
       case 'unary':
         return { kind: 'unary', op: n.op, arg: replace(n.arg) };
       case 'call':
-        return { kind: 'call', name: n.name, arg: replace(n.arg) };
+        return makeCallNode(n.name, getCallArgs(n).map(replace));
       case 'binary':
         return { kind: 'binary', op: n.op, left: replace(n.left), right: replace(n.right) };
     }
@@ -1440,7 +1442,10 @@ function substituteVarAst(node: ExprNode, varName: string, repl: ExprNode): Expr
     case 'unary':
       return { kind: 'unary', op: node.op, arg: substituteVarAst(node.arg, varName, repl) };
     case 'call':
-      return { kind: 'call', name: node.name, arg: substituteVarAst(node.arg, varName, repl) };
+      return makeCallNode(
+        node.name,
+        getCallArgs(node).map((a) => substituteVarAst(a, varName, repl)),
+      );
     case 'binary':
       return {
         kind: 'binary',

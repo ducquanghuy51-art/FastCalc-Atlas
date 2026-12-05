@@ -20,6 +20,8 @@ import {
   compileExpression,
   evaluateAst,
   extractVariables,
+  getCallArgs,
+  makeCallNode,
   parseExpression,
   type ExprNode,
 } from '../internal/parser/index.js';
@@ -312,8 +314,12 @@ function astEquals(a: ExprNode, b: ExprNode): boolean {
       return b.kind === 'ident' && a.name === b.name;
     case 'unary':
       return b.kind === 'unary' && a.op === b.op && astEquals(a.arg, b.arg);
-    case 'call':
-      return b.kind === 'call' && a.name === b.name && astEquals(a.arg, b.arg);
+    case 'call': {
+      if (b.kind !== 'call' || a.name !== b.name) return false;
+      const argsA = getCallArgs(a);
+      const argsB = getCallArgs(b);
+      return argsA.length === argsB.length && argsA.every((arg, i) => astEquals(arg, argsB[i]!));
+    }
     case 'binary':
       return b.kind === 'binary' && a.op === b.op && astEquals(a.left, b.left) && astEquals(a.right, b.right);
   }
@@ -427,6 +433,22 @@ function checkDirectContinuousEval(
     case 'call': {
       if (DISCONTINUOUS_CALLS.has(node.name)) {
         return { ok: false, reason: 'discontinuous' };
+      }
+      if (node.name === 'logBase') {
+        const args = getCallArgs(node);
+        if (args.length !== 2) return { ok: false, reason: 'boundary-undef' };
+        const innerBase = checkDirectContinuousEval(args[0]!, variable, at, dir);
+        if (!innerBase.ok) return innerBase;
+        const innerArg = checkDirectContinuousEval(args[1]!, variable, at, dir);
+        if (!innerArg.ok) return innerArg;
+        const bv = evalAt(args[0]!);
+        const av = evalAt(args[1]!);
+        if (!Number.isFinite(bv) || !Number.isFinite(av)) return { ok: false, reason: 'singularity' };
+        if (bv <= -1e-12 || Math.abs(bv) <= 1e-12 || Math.abs(bv - 1) <= 1e-12 || av <= -1e-12) {
+          return { ok: false, reason: 'boundary-undef' };
+        }
+        if (Math.abs(av) <= 1e-12) return { ok: false, reason: 'singularity' };
+        return { ok: true };
       }
       const inner = checkDirectContinuousEval(node.arg, variable, at, dir);
       if (!inner.ok) return inner;
@@ -630,7 +652,7 @@ function pullPositivePowerFromSqrtOrCbrt(
   }
 
   if (node.kind === 'unary') return { kind: 'unary', op: node.op, arg: mapChild(node.arg) };
-  if (node.kind === 'call') return { kind: 'call', name: node.name, arg: mapChild(node.arg) };
+  if (node.kind === 'call') return makeCallNode(node.name, getCallArgs(node).map(mapChild));
   if (node.kind === 'binary') {
     return { kind: 'binary', op: node.op, left: mapChild(node.left), right: mapChild(node.right) };
   }
@@ -775,7 +797,10 @@ function resolveAbsOneSided(
     return { kind: 'unary', op: node.op, arg: resolveAbsOneSided(node.arg, variable, at, dir) };
   }
   if (node.kind === 'call') {
-    return { kind: 'call', name: node.name, arg: resolveAbsOneSided(node.arg, variable, at, dir) };
+    return makeCallNode(
+      node.name,
+      getCallArgs(node).map((a) => resolveAbsOneSided(a, variable, at, dir)),
+    );
   }
   if (node.kind === 'binary') {
     return {
@@ -795,7 +820,7 @@ function resolveAbsOneSided(
 function hasRadicalNode(node: ExprNode): boolean {
   if (node.kind === 'call' && (node.name === 'sqrt' || node.name === 'cbrt')) return true;
   if (node.kind === 'unary') return hasRadicalNode(node.arg);
-  if (node.kind === 'call') return hasRadicalNode(node.arg);
+  if (node.kind === 'call') return getCallArgs(node).some(hasRadicalNode);
   if (node.kind === 'binary') return hasRadicalNode(node.left) || hasRadicalNode(node.right);
   return false;
 }
@@ -897,6 +922,15 @@ function estimateGrowthAtPosInf(node: ExprNode, variable: string): GrowthClass |
       if (inner && inner.tier === 2) return { tier: 1, logPow: 1 };
       if (inner && inner.tier === 1) return { tier: 1, logPow: 0.5 };
       if (inner && inner.tier === 3) return { tier: 2, power: 1 };
+    }
+    if (s.name === 'logBase') {
+      const args = getCallArgs(s);
+      if (args.length === 2 && !containsVar(args[0]!, variable)) {
+        const inner = estimateGrowthAtPosInf(args[1]!, variable);
+        if (inner && inner.tier === 2) return { tier: 1, logPow: 1 };
+        if (inner && inner.tier === 1) return { tier: 1, logPow: 0.5 };
+        if (inner && inner.tier === 3) return { tier: 2, power: 1 };
+      }
     }
     if (s.name === 'sqrt') {
       const inner = estimateGrowthAtPosInf(s.arg, variable);
@@ -1383,7 +1417,35 @@ function solveLimitFromAst(
   lhopitalCount = 0,
 ): OneSidedEval | null {
   if (depth >= MAX_LIMIT_DEPTH) return null;
-  const absResolved = resolveAbsOneSided(ast, variable, at, dir);
+  const rewriteLogBaseForLimit = (n: ExprNode): ExprNode => {
+    switch (n.kind) {
+      case 'number':
+      case 'ident':
+        return n;
+      case 'unary':
+        return { kind: 'unary', op: n.op, arg: rewriteLogBaseForLimit(n.arg) };
+      case 'binary':
+        return {
+          kind: 'binary',
+          op: n.op,
+          left: rewriteLogBaseForLimit(n.left),
+          right: rewriteLogBaseForLimit(n.right),
+        };
+      case 'call': {
+        const mapped = getCallArgs(n).map(rewriteLogBaseForLimit);
+        if (n.name === 'logBase' && mapped.length === 2) {
+          return {
+            kind: 'binary',
+            op: '/',
+            left: { kind: 'call', name: 'ln', arg: mapped[1]! },
+            right: { kind: 'call', name: 'ln', arg: mapped[0]! },
+          };
+        }
+        return makeCallNode(n.name, mapped);
+      }
+    }
+  };
+  const absResolved = resolveAbsOneSided(rewriteLogBaseForLimit(ast), variable, at, dir);
   const s = simplifyCalculusAst(absResolved);
 
   // 0. Constant expression
@@ -2276,7 +2338,7 @@ function replaceDiscreteIntegerPatterns(
       }
     }
     if (n.kind === 'unary') return { kind: 'unary', op: n.op, arg: transform(n.arg) };
-    if (n.kind === 'call') return { kind: 'call', name: n.name, arg: transform(n.arg) };
+    if (n.kind === 'call') return makeCallNode(n.name, getCallArgs(n).map(transform));
     if (n.kind === 'binary') {
       return { kind: 'binary', op: n.op, left: transform(n.left), right: transform(n.right) };
     }

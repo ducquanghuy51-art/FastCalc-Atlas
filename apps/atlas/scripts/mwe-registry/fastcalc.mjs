@@ -817,6 +817,38 @@ return {
   poleHolds: pole.holds,
 };`,
   },
+  solveExpLogEquation: {
+    title: 'Giải phương trình Mũ & Lôgarit lớp 11–12 chính xác',
+    summary: 'Tìm ĐKXĐ, phân loại phương pháp giải (cùng cơ số, đặt ẩn phụ, đẳng cấp, liên hợp, lôgarit hóa, đổi cơ số logBase(a, x), tính đơn điệu) và xuất nghiệm chính xác kèm loại nghiệm ngoại lai.',
+    signature: 'solveExpLogEquation(target: string, options?: ExpLogEquationOptions): ExpLogEquationResult',
+    exampleCode: `import { solveExpLogEquation } from 'fastcalc';
+
+const subst = solveExpLogEquation('4^x - 5*2^x + 4 = 0');
+const changeBase = solveExpLogEquation('logBase(2, x) + logBase(4, x) = 3');
+const conjugate = solveExpLogEquation('(2 + sqrt(3))^x + (2 - sqrt(3))^x = 4');
+return {
+  substType: subst.equationType,
+  substRoots: subst.solutions.map((s) => s.exact),
+  changeBaseRoots: changeBase.solutions.map((s) => s.exact),
+  conjugateRoots: conjugate.solutions.map((s) => s.exact),
+};`,
+  },
+  solveExpLogInequality: {
+    title: 'Giải bất phương trình & hệ BPT Mũ – Lôgarit',
+    summary: 'Tìm ĐKXĐ (kể cả cơ số chứa ẩn trong logBase(a(x), u(x))), xét chiều đơn điệu (a > 1 và 0 < a < 1), lập bảng xét dấu và xuất tập nghiệm khoảng/hợp khoảng chuẩn.',
+    signature: 'solveExpLogInequality(input: string | readonly string[], options?: ExpLogInequalityOptions): ExpLogInequalityResult',
+    exampleCode: `import { solveExpLogInequality } from 'fastcalc';
+
+const decLog = solveExpLogInequality('logBase(0.5, x - 1) >= -2');
+const expQuad = solveExpLogInequality('4^x - 5*2^x + 4 < 0');
+const varBase = solveExpLogInequality('logBase(x, 2) > 1');
+return {
+  decLogDomain: decLog.domain.notation,
+  decLogNotation: decLog.notation,
+  expQuadNotation: expQuad.notation,
+  varBaseNotation: varBase.notation,
+};`,
+  },
 };
 
 

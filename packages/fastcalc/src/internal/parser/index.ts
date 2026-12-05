@@ -10,14 +10,31 @@ export type ExprNode =
   | Readonly<{ kind: 'ident'; name: string }>
   | Readonly<{ kind: 'unary'; op: '-' | '+'; arg: ExprNode }>
   | Readonly<{ kind: 'binary'; op: '+' | '-' | '*' | '/' | '^'; left: ExprNode; right: ExprNode }>
-  | Readonly<{ kind: 'call'; name: string; arg: ExprNode }>;
+  | Readonly<{
+      kind: 'call';
+      name: string;
+      arg: ExprNode;
+      args?: readonly ExprNode[] | undefined;
+    }>;
+
+export function getCallArgs(node: Extract<ExprNode, { kind: 'call' }>): readonly ExprNode[] {
+  return node.args && node.args.length > 0 ? node.args : [node.arg];
+}
+
+export function makeCallNode(name: string, args: readonly ExprNode[]): ExprNode {
+  if (args.length <= 1) {
+    return { kind: 'call', name, arg: args[0]! };
+  }
+  return { kind: 'call', name, arg: args[args.length - 1]!, args: [...args] };
+}
 
 type Token =
   | { type: 'number'; value: number; pos: number }
   | { type: 'ident'; value: string; pos: number }
   | { type: 'op'; value: '+' | '-' | '*' | '/' | '^'; pos: number }
   | { type: 'lparen'; pos: number }
-  | { type: 'rparen'; pos: number };
+  | { type: 'rparen'; pos: number }
+  | { type: 'comma'; pos: number };
 
 const CONSTANTS: Readonly<Record<string, number>> = {
   pi: Math.PI,
@@ -52,6 +69,8 @@ const FUNCTIONS: Readonly<Record<string, (x: number) => number>> = {
   frac: (x: number) => x - Math.floor(x),
   sign: Math.sign,
 };
+
+const TWO_ARG_FUNCTIONS = new Set(['logBase']);
 
 function tokenize(input: string): Token[] {
   const tokens: Token[] = [];
@@ -146,6 +165,12 @@ function tokenize(input: string): Token[] {
 
     if (ch === ')') {
       tokens.push({ type: 'rparen', pos: i });
+      i += 1;
+      continue;
+    }
+
+    if (ch === ',') {
+      tokens.push({ type: 'comma', pos: i });
       i += 1;
       continue;
     }
@@ -288,7 +313,7 @@ class Parser {
       this.#consume();
       const next = this.#peek();
       if (next && next.type === 'lparen') {
-        if (!(t.value in FUNCTIONS)) {
+        if (!(t.value in FUNCTIONS) && !TWO_ARG_FUNCTIONS.has(t.value)) {
           throw new FastCalcError(
             FASTCALC_ERROR_CODES.PARSE_ERROR,
             'parseExpression',
@@ -297,7 +322,11 @@ class Parser {
           );
         }
         this.#consume(); // '('
-        const arg = this.#parseAddSub(depth + 1);
+        const args: ExprNode[] = [this.#parseAddSub(depth + 1)];
+        while (this.#peek()?.type === 'comma') {
+          this.#consume(); // ','
+          args.push(this.#parseAddSub(depth + 1));
+        }
         const close = this.#peek();
         if (!close || close.type !== 'rparen') {
           throw new FastCalcError(
@@ -308,7 +337,26 @@ class Parser {
           );
         }
         this.#consume(); // ')'
-        return { kind: 'call', name: t.value, arg };
+        if (TWO_ARG_FUNCTIONS.has(t.value)) {
+          if (args.length !== 2) {
+            throw new FastCalcError(
+              FASTCALC_ERROR_CODES.PARSE_ERROR,
+              'parseExpression',
+              `Function "${t.value}" expects 2 arguments (${t.value}(base, x)), got ${args.length}.`,
+              { functionName: t.value, pos: t.pos },
+            );
+          }
+          return { kind: 'call', name: t.value, arg: args[1]!, args };
+        }
+        if (args.length !== 1) {
+          throw new FastCalcError(
+            FASTCALC_ERROR_CODES.PARSE_ERROR,
+            'parseExpression',
+            `Function "${t.value}" expects 1 argument, got ${args.length}.`,
+            { functionName: t.value, pos: t.pos },
+          );
+        }
+        return { kind: 'call', name: t.value, arg: args[0]! };
       }
       return { kind: 'ident', name: t.value };
     }
@@ -403,6 +451,29 @@ export function evaluateAst(
       }
     }
     case 'call': {
+      if (node.name === 'logBase') {
+        const callArgs = getCallArgs(node);
+        if (callArgs.length !== 2) {
+          throw new FastCalcError(
+            FASTCALC_ERROR_CODES.PARSE_ERROR,
+            'evaluateAst',
+            `Function "logBase" expects 2 arguments (base, x).`,
+            { functionName: node.name },
+          );
+        }
+        const baseVal = evaluateAst(callArgs[0]!, vars, angleUnit);
+        const argVal = evaluateAst(callArgs[1]!, vars, angleUnit);
+        if (
+          !Number.isFinite(baseVal) ||
+          !Number.isFinite(argVal) ||
+          baseVal <= 0 ||
+          baseVal === 1 ||
+          argVal <= 0
+        ) {
+          return Number.NaN;
+        }
+        return Math.log(argVal) / Math.log(baseVal);
+      }
       const fn = FUNCTIONS[node.name];
       if (!fn) {
         throw new FastCalcError(
@@ -448,8 +519,10 @@ export function extractVariables(node: ExprNode): readonly string[] {
         }
         return;
       case 'unary':
-      case 'call':
         walk(n.arg);
+        return;
+      case 'call':
+        for (const a of getCallArgs(n)) walk(a);
         return;
       case 'binary':
         walk(n.left);

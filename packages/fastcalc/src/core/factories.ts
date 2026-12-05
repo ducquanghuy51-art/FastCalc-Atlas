@@ -2,6 +2,8 @@ import { FastCalcError, FASTCALC_ERROR_CODES } from '../errors/index.js';
 import {
   compileExpression,
   extractVariables,
+  getCallArgs,
+  makeCallNode,
   parseExpression,
   type ExprNode,
 } from '../internal/parser/index.js';
@@ -679,7 +681,7 @@ function formatFactoryAst(node: ExprNode): string {
         : `-(${inner})`;
     }
     case 'call':
-      return `${node.name}(${formatFactoryAst(node.arg)})`;
+      return `${node.name}(${getCallArgs(node).map(formatFactoryAst).join(', ')})`;
     case 'binary': {
       const pSelf = nodePrec(node);
       const lStr = formatFactoryAst(node.left);
@@ -713,7 +715,10 @@ function substituteFactoryAstVar(node: ExprNode, targetVar: string, replacement:
     case 'unary':
       return { kind: 'unary', op: node.op, arg: substituteFactoryAstVar(node.arg, targetVar, replacement) };
     case 'call':
-      return { kind: 'call', name: node.name, arg: substituteFactoryAstVar(node.arg, targetVar, replacement) };
+      return makeCallNode(
+        node.name,
+        getCallArgs(node).map((a) => substituteFactoryAstVar(a, targetVar, replacement)),
+      );
     case 'binary':
       return {
         kind: 'binary',

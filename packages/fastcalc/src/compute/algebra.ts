@@ -17,7 +17,13 @@ import {
   ratToNumber,
   ratToString,
 } from '../internal/math/index.js';
-import { extractVariables, parseExpression, type ExprNode } from '../internal/parser/index.js';
+import {
+  extractVariables,
+  getCallArgs,
+  makeCallNode,
+  parseExpression,
+  type ExprNode,
+} from '../internal/parser/index.js';
 import { deepFreeze } from '../internal/utils/freeze.js';
 import { assertPlainObject, rejectUnknownKeys, validateId } from '../internal/validation/index.js';
 import type {
@@ -124,8 +130,12 @@ function astEquals(a: ExprNode, b: ExprNode): boolean {
       return b.kind === 'ident' && a.name === b.name;
     case 'unary':
       return b.kind === 'unary' && a.op === b.op && astEquals(a.arg, b.arg);
-    case 'call':
-      return b.kind === 'call' && a.name === b.name && astEquals(a.arg, b.arg);
+    case 'call': {
+      if (b.kind !== 'call' || a.name !== b.name) return false;
+      const argsA = getCallArgs(a);
+      const argsB = getCallArgs(b);
+      return argsA.length === argsB.length && argsA.every((arg, i) => astEquals(arg, argsB[i]!));
+    }
     case 'binary':
       return (
         b.kind === 'binary' &&
@@ -145,7 +155,7 @@ function astToKey(node: ExprNode): string {
     case 'unary':
       return `(${node.op}${astToKey(node.arg)})`;
     case 'call':
-      return `${node.name}(${astToKey(node.arg)})`;
+      return `${node.name}(${getCallArgs(node).map(astToKey).join(',')})`;
     case 'binary':
       return `(${astToKey(node.left)}${node.op}${astToKey(node.right)})`;
   }
@@ -181,7 +191,7 @@ export function formatAstExpr(node: ExprNode): string {
         : `-(${inner})`;
     }
     case 'call':
-      return `${node.name}(${formatAstExpr(node.arg)})`;
+      return `${node.name}(${getCallArgs(node).map(formatAstExpr).join(', ')})`;
     case 'binary': {
       const pSelf = precedence(node);
       const lStr = formatAstExpr(node.left);
@@ -190,7 +200,7 @@ export function formatAstExpr(node: ExprNode): string {
       const pRight = precedence(node.right);
 
       const leftOut =
-        pLeft < pSelf || (node.op === '^' && node.left.kind === 'unary')
+        pLeft < pSelf || (node.op === '^' && (node.left.kind === 'unary' || (node.left.kind === 'binary' && node.left.op === '^')))
           ? `(${lStr})`
           : lStr;
       const rightNeedsParens =
@@ -244,7 +254,11 @@ export function formatAstLatex(node: ExprNode): string {
       return precedence(node.arg) < 3 ? `-(${inner})` : `-${inner}`;
     }
     case 'call': {
-      const arg = formatAstLatex(node.arg);
+      const args = getCallArgs(node).map(formatAstLatex);
+      const arg = args[0] ?? '';
+      if (node.name === 'logBase' && args.length === 2) {
+        return `\\log_{${args[0]}}(${args[1]})`;
+      }
       switch (node.name) {
         case 'sqrt':
           return `\\sqrt{${arg}}`;
@@ -260,9 +274,9 @@ export function formatAstLatex(node: ExprNode): string {
           return `\\log_{2}(${arg})`;
         default:
           if (LATEX_FUNCTIONS.has(node.name)) {
-            return `\\${node.name}(${arg})`;
+            return `\\${node.name}(${args.join(', ')})`;
           }
-          return `\\operatorname{${node.name}}(${arg})`;
+          return `\\operatorname{${node.name}}(${args.join(', ')})`;
       }
     }
     case 'binary': {
@@ -435,8 +449,8 @@ export function expandToPolyMap(
       return node.op === '-' ? polyAdd(polyZero(), inner, -1) : inner;
     }
     case 'call': {
-      const simpArg = simplifyAstNode(node.arg);
-      const callNode: ExprNode = { kind: 'call', name: node.name, arg: simpArg };
+      const simpArgs = getCallArgs(node).map(simplifyAstNode);
+      const callNode: ExprNode = makeCallNode(node.name, simpArgs);
       if (extractVariables(callNode).length === 0) {
         const evalRes: ExactEvalResult = evaluateExact(callNode, {});
         if (evalRes.isExact && evalRes.rat) {
@@ -583,8 +597,8 @@ export function simplifyAstNode(node: ExprNode): ExprNode {
       return { kind: 'unary', op: '-', arg };
     }
     case 'call': {
-      const arg = simplifyAstNode(node.arg);
-      const candidate: ExprNode = { kind: 'call', name: node.name, arg };
+      const args = getCallArgs(node).map(simplifyAstNode);
+      const candidate: ExprNode = makeCallNode(node.name, args);
       if (extractVariables(candidate).length === 0) {
         const evalRes = evaluateExact(candidate, {});
         if (evalRes.isExact && evalRes.rat) {

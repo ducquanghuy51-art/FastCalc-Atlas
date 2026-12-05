@@ -33,6 +33,10 @@ export {
   solveSystem,
 } from './compute/equations.js';
 export {
+  solveExpLogEquation,
+  solveExpLogInequality,
+} from './compute/exp-log.js';
+export {
   computeCoord2D,
   computeLineParabola,
   computeAlgebraicExtremum,

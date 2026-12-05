@@ -25,6 +25,8 @@ import {
   compileExpression,
   evaluateAst,
   extractVariables,
+  getCallArgs,
+  makeCallNode,
   parseExpression,
   type ExprNode,
 } from '../internal/parser/index.js';
@@ -250,7 +252,7 @@ function canonicalProductNode(node: ExprNode): ExprNode {
     return node.op === '-' ? { kind: 'unary', op: '-', arg: inner } : inner;
   }
   if (node.kind === 'call') {
-    return { kind: 'call', name: node.name, arg: simplifyCalculusAst(node.arg) };
+    return makeCallNode(node.name, getCallArgs(node).map(simplifyCalculusAst));
   }
   if (node.kind !== 'binary') return node;
 
@@ -417,7 +419,7 @@ export function simplifyCalculusAst(node: ExprNode): ExprNode {
     const inner = simplifyCalculusAst(step1.arg);
     normalized = step1.op === '-' ? { kind: 'unary', op: '-', arg: inner } : inner;
   } else if (step1.kind === 'call') {
-    normalized = { kind: 'call', name: step1.name, arg: simplifyCalculusAst(step1.arg) };
+    normalized = makeCallNode(step1.name, getCallArgs(step1).map(simplifyCalculusAst));
   } else {
     normalized = step1;
   }
@@ -628,6 +630,37 @@ export function differentiateAstNode(node: ExprNode, variable: string): ExprNode
     case 'call': {
       if (NON_SMOOTH_FUNCS.has(node.name)) {
         throw new NonSymbolicDerivativeSignal();
+      }
+      if (node.name === 'logBase') {
+        const args = getCallArgs(node);
+        if (args.length !== 2) {
+          throw new NonSymbolicDerivativeSignal();
+        }
+        const baseNode = args[0]!;
+        const argNode = args[1]!;
+        if (!containsVar(baseNode, variable)) {
+          const duArg = differentiateAstNode(argNode, variable);
+          return {
+            kind: 'binary',
+            op: '/',
+            left: duArg,
+            right: {
+              kind: 'binary',
+              op: '*',
+              left: argNode,
+              right: { kind: 'call', name: 'ln', arg: baseNode },
+            },
+          };
+        }
+        return differentiateAstNode(
+          {
+            kind: 'binary',
+            op: '/',
+            left: { kind: 'call', name: 'ln', arg: argNode },
+            right: { kind: 'call', name: 'ln', arg: baseNode },
+          },
+          variable,
+        );
       }
       const u = node.arg;
       const du = differentiateAstNode(u, variable);
@@ -2098,7 +2131,10 @@ export function analyzeGeneralSymmetry(
             // ignore
           }
         }
-        if (n.kind === 'unary' || n.kind === 'call') collectAbsArgs(n.arg);
+        if (n.kind === 'unary') collectAbsArgs(n.arg);
+        if (n.kind === 'call') {
+          for (const a of getCallArgs(n)) collectAbsArgs(a);
+        }
         if (n.kind === 'binary') {
           collectAbsArgs(n.left);
           collectAbsArgs(n.right);

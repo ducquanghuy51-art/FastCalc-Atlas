@@ -26,6 +26,8 @@ import {
   compileExpression,
   evaluateAst,
   extractVariables,
+  getCallArgs,
+  makeCallNode,
   parseExpression,
   type ExprNode,
 } from '../internal/parser/index.js';
@@ -293,8 +295,12 @@ function astEquals(a: ExprNode, b: ExprNode): boolean {
       return b.kind === 'ident' && a.name === b.name;
     case 'unary':
       return b.kind === 'unary' && a.op === b.op && astEquals(a.arg, b.arg);
-    case 'call':
-      return b.kind === 'call' && a.name === b.name && astEquals(a.arg, b.arg);
+    case 'call': {
+      if (b.kind !== 'call' || a.name !== b.name) return false;
+      const argsA = getCallArgs(a);
+      const argsB = getCallArgs(b);
+      return argsA.length === argsB.length && argsA.every((arg, i) => astEquals(arg, argsB[i]!));
+    }
     case 'binary':
       return (
         b.kind === 'binary' &&
@@ -1043,7 +1049,10 @@ function substituteAstSubexpr(
     case 'unary':
       return { kind: 'unary', op: node.op, arg: substituteAstSubexpr(node.arg, targetSub, replacement) };
     case 'call':
-      return { kind: 'call', name: node.name, arg: substituteAstSubexpr(node.arg, targetSub, replacement) };
+      return makeCallNode(
+        node.name,
+        getCallArgs(node).map((a) => substituteAstSubexpr(a, targetSub, replacement)),
+      );
     case 'binary':
       return {
         kind: 'binary',
@@ -1074,8 +1083,10 @@ function collectCandidateSubstitutions(node: ExprNode, variable: string): ExprNo
     }
     if (n.kind === 'call') {
       push(n);
-      push(n.arg);
-      visit(n.arg);
+      for (const a of getCallArgs(n)) {
+        push(a);
+        visit(a);
+      }
       return;
     }
     if (n.kind === 'binary') {
@@ -1821,7 +1832,43 @@ export function integrateAstCore(
   depth = 0,
 ): ExprNode | null {
   if (depth >= MAX_ANTIDERIV_DEPTH) return null;
-  const s = simplifyCalculusAst(node);
+  const rewriteLogsForInt = (n: ExprNode): ExprNode => {
+    switch (n.kind) {
+      case 'number':
+      case 'ident':
+        return n;
+      case 'unary':
+        return { kind: 'unary', op: n.op, arg: rewriteLogsForInt(n.arg) };
+      case 'binary':
+        return {
+          kind: 'binary',
+          op: n.op,
+          left: rewriteLogsForInt(n.left),
+          right: rewriteLogsForInt(n.right),
+        };
+      case 'call': {
+        const mapped = getCallArgs(n).map(rewriteLogsForInt);
+        if (n.name === 'logBase' && mapped.length === 2 && !containsVar(mapped[0]!, variable)) {
+          try {
+            const bVal = evaluateAst(mapped[0]!, {});
+            if (Number.isFinite(bVal) && bVal > 0 && bVal !== 1) {
+              return divAst({ kind: 'call', name: 'ln', arg: mapped[1]! }, { kind: 'call', name: 'ln', arg: mapped[0]! });
+            }
+          } catch {
+            // keep
+          }
+        }
+        if (n.name === 'log' && mapped.length === 1) {
+          return divAst({ kind: 'call', name: 'ln', arg: mapped[0]! }, { kind: 'call', name: 'ln', arg: { kind: 'number', value: 10 } });
+        }
+        if (n.name === 'log2' && mapped.length === 1) {
+          return divAst({ kind: 'call', name: 'ln', arg: mapped[0]! }, { kind: 'call', name: 'ln', arg: { kind: 'number', value: 2 } });
+        }
+        return makeCallNode(n.name, mapped);
+      }
+    }
+  };
+  const s = simplifyCalculusAst(depth === 0 ? rewriteLogsForInt(node) : node);
 
   // 1. Constant
   if (!containsVar(s, variable)) {
@@ -1929,6 +1976,9 @@ export function integrateAstCore(
         left: rewritePowers(n.left),
         right: { kind: 'binary', op: '^', left: rewritePowers(n.right), right: { kind: 'number', value: -1 } },
       };
+    }
+    if (n.kind === 'call') {
+      return makeCallNode(n.name, getCallArgs(n).map(rewritePowers));
     }
     if (n.kind === 'binary') {
       return { kind: 'binary', op: n.op, left: rewritePowers(n.left), right: rewritePowers(n.right) };

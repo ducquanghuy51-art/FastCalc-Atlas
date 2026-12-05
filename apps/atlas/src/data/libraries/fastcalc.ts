@@ -2050,6 +2050,50 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { solveEquation } from 'fastcalc';\n\nconst quad = solveEquation('x^2 - 2*x - 1 = 0');\nconst rad = solveEquation('sqrt(x + 2) = x');\nconst rat = solveEquation('1/(x - 1) + 2/(x + 1) = 3/(x^2 - 1)');\nreturn {\n  quadRoots: quad.solutions.map((s) => s.exact),\n  vietaSum: quad.vieta?.sumOfRoots.exact,\n  radValid: rad.solutions.map((s) => s.exact),\n  radExtraneous: rad.extraneousRoots.map((s) => s.exact),\n  ratValid: rat.solutions.map((s) => s.exact),\n};"
             },
             {
+              "id": "fastcalc-solveexplogequation",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "solveExpLogEquation",
+              "title": "Giải phương trình Mũ & Lôgarit lớp 11–12 chính xác",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tìm ĐKXĐ, phân loại phương pháp giải (cùng cơ số, đặt ẩn phụ, đẳng cấp, liên hợp, lôgarit hóa, đổi cơ số logBase(a, x), tính đơn điệu) và xuất nghiệm chính xác kèm loại nghiệm ngoại lai.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "solveExpLogEquation(target: string, options?: ExpLogEquationOptions): ExpLogEquationResult",
+                "parameters": []
+              },
+              "exampleCode": "import { solveExpLogEquation } from 'fastcalc';\n\nconst subst = solveExpLogEquation('4^x - 5*2^x + 4 = 0');\nconst changeBase = solveExpLogEquation('logBase(2, x) + logBase(4, x) = 3');\nconst conjugate = solveExpLogEquation('(2 + sqrt(3))^x + (2 - sqrt(3))^x = 4');\nreturn {\n  substType: subst.equationType,\n  substRoots: subst.solutions.map((s) => s.exact),\n  changeBaseRoots: changeBase.solutions.map((s) => s.exact),\n  conjugateRoots: conjugate.solutions.map((s) => s.exact),\n};"
+            },
+            {
+              "id": "fastcalc-solveexploginequality",
+              "groupId": "fastcalc-compute-algorithms",
+              "name": "solveExpLogInequality",
+              "title": "Giải bất phương trình & hệ BPT Mũ – Lôgarit",
+              "kind": "function",
+              "subpath": "fastcalc",
+              "summary": "Tìm ĐKXĐ (kể cả cơ số chứa ẩn trong logBase(a(x), u(x))), xét chiều đơn điệu (a > 1 và 0 < a < 1), lập bảng xét dấu và xuất tập nghiệm khoảng/hợp khoảng chuẩn.",
+              "definition": "Thuộc hợp đồng công khai (fastcalc) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc",
+                  "purpose": "Subpath export ."
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "solveExpLogInequality(input: string | readonly string[], options?: ExpLogInequalityOptions): ExpLogInequalityResult",
+                "parameters": []
+              },
+              "exampleCode": "import { solveExpLogInequality } from 'fastcalc';\n\nconst decLog = solveExpLogInequality('logBase(0.5, x - 1) >= -2');\nconst expQuad = solveExpLogInequality('4^x - 5*2^x + 4 < 0');\nconst varBase = solveExpLogInequality('logBase(x, 2) > 1');\nreturn {\n  decLogDomain: decLog.domain.notation,\n  decLogNotation: decLog.notation,\n  expQuadNotation: expQuad.notation,\n  varBaseNotation: varBase.notation,\n};"
+            },
+            {
               "id": "fastcalc-solveinequality",
               "groupId": "fastcalc-compute-algorithms",
               "name": "solveInequality",
@@ -3795,6 +3839,50 @@ export const fastcalcLibrary: JsLibrary = {
               "exampleCode": "import { DeriveDerivativeOptions } from 'fastcalc/types';\n\nreturn { exported: typeof DeriveDerivativeOptions, from: 'fastcalc/types' };"
             },
             {
+              "id": "fastcalc-explogequationoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "ExpLogEquationOptions",
+              "title": "ExpLogEquationOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ExpLogEquationOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ExpLogEquationOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ExpLogEquationOptions, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-exploginequalityoptions",
+              "groupId": "fastcalc-types-options",
+              "name": "ExpLogInequalityOptions",
+              "title": "ExpLogInequalityOptions (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-options, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ExpLogInequalityOptions } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ExpLogInequalityOptions } from 'fastcalc/types';\n\nreturn { exported: typeof ExpLogInequalityOptions, from: 'fastcalc/types' };"
+            },
+            {
               "id": "fastcalc-globalsetupoptions",
               "groupId": "fastcalc-types-options",
               "name": "GlobalSetupOptions",
@@ -5472,6 +5560,72 @@ export const fastcalcLibrary: JsLibrary = {
                 "parameters": []
               },
               "exampleCode": "import { ExactScalar } from 'fastcalc/types';\n\nreturn { exported: typeof ExactScalar, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-explogequationresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "ExpLogEquationResult",
+              "title": "ExpLogEquationResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ExpLogEquationResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ExpLogEquationResult } from 'fastcalc/types';\n\nreturn { exported: typeof ExpLogEquationResult, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-explogequationtype",
+              "groupId": "fastcalc-types-models-results",
+              "name": "ExpLogEquationType",
+              "title": "ExpLogEquationType (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ExpLogEquationType } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ExpLogEquationType } from 'fastcalc/types';\n\nreturn { exported: typeof ExpLogEquationType, from: 'fastcalc/types' };"
+            },
+            {
+              "id": "fastcalc-exploginequalityresult",
+              "groupId": "fastcalc-types-models-results",
+              "name": "ExpLogInequalityResult",
+              "title": "ExpLogInequalityResult (fastcalc/types)",
+              "kind": "type",
+              "subpath": "fastcalc/types",
+              "summary": "Biểu tượng type thuộc nhóm types-models-results, export từ \"fastcalc/types\".",
+              "definition": "Thuộc hợp đồng công khai (fastcalc/types) của fastcalc v2.0.0.",
+              "modules": [
+                {
+                  "name": "fastcalc/types",
+                  "purpose": "Subpath export ./types"
+                }
+              ],
+              "relatedApis": [],
+              "syntax": {
+                "signature": "import { ExpLogInequalityResult } from 'fastcalc/types';",
+                "parameters": []
+              },
+              "exampleCode": "import { ExpLogInequalityResult } from 'fastcalc/types';\n\nreturn { exported: typeof ExpLogInequalityResult, from: 'fastcalc/types' };"
             },
             {
               "id": "fastcalc-extremumboundresult",

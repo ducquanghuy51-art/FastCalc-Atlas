@@ -9,11 +9,14 @@ import {
   ratParse,
   ratSub,
   ratToNumber,
+  ratToString,
 } from '../internal/math/index.js';
 import {
   compileExpression,
   evaluateAst,
   extractVariables,
+  getCallArgs,
+  makeCallNode,
   parseExpression,
   type ExprNode,
 } from '../internal/parser/index.js';
@@ -219,11 +222,13 @@ function hasNonAlgebraicConstraintNode(node: ExprNode, varName: string): boolean
       return false;
     case 'unary':
       return hasNonAlgebraicConstraintNode(node.arg, varName);
-    case 'call':
+    case 'call': {
+      const args = getCallArgs(node);
       if (node.name !== 'sqrt' && node.name !== 'cbrt' && node.name !== 'abs') {
-        if (containsVariable(node.arg, varName)) return true;
+        if (args.some((a) => containsVariable(a, varName))) return true;
       }
-      return hasNonAlgebraicConstraintNode(node.arg, varName);
+      return args.some((a) => hasNonAlgebraicConstraintNode(a, varName));
+    }
     case 'binary':
       if (node.op === '^' && containsVariable(node.right, varName)) {
         return true;
@@ -250,8 +255,9 @@ function countVarOccurrences(node: ExprNode, varName: string): number {
     case 'ident':
       return node.name === varName ? 1 : 0;
     case 'unary':
-    case 'call':
       return countVarOccurrences(node.arg, varName);
+    case 'call':
+      return getCallArgs(node).reduce((sum, a) => sum + countVarOccurrences(a, varName), 0);
     case 'binary':
       return countVarOccurrences(node.left, varName) + countVarOccurrences(node.right, varName);
   }
@@ -405,11 +411,61 @@ function collectConditionsFromAst(
         return;
       }
       case 'call': {
-        walk(n.arg);
+        const callArgs = getCallArgs(n);
+        for (const a of callArgs) walk(a);
+        const callExpr = formatAstExpr(n);
+        if (n.name === 'logBase' && callArgs.length === 2) {
+          const baseNode = callArgs[0]!;
+          const argNode = callArgs[1]!;
+          if (containsVariable(baseNode, varName)) {
+            if (hasNonAlgebraicConstraintNode(baseNode, varName)) hasNonAlgConstraint = true;
+            const baseExpr = formatAstExpr(baseNode);
+            const baseLatex = formatAstLatex(baseNode);
+            pushCond({
+              kind: 'logarithm',
+              targetExpr: callExpr,
+              conditionExpr: `${baseExpr} > 0`,
+              latex: `${baseLatex} > 0`,
+            });
+            pushCond({
+              kind: 'logarithm',
+              targetExpr: callExpr,
+              conditionExpr: `${baseExpr} != 1`,
+              latex: `${baseLatex} \\neq 1`,
+            });
+          } else {
+            try {
+              const baseVal = evaluateAst(baseNode, {});
+              if (!Number.isFinite(baseVal) || baseVal <= 0 || baseVal === 1) {
+                const baseExpr = formatAstExpr(baseNode);
+                const baseLatex = formatAstLatex(baseNode);
+                pushCond({
+                  kind: 'logarithm',
+                  targetExpr: callExpr,
+                  conditionExpr: baseVal === 1 ? `${baseExpr} != 1` : `${baseExpr} > 0`,
+                  latex: baseVal === 1 ? `${baseLatex} \\neq 1` : `${baseLatex} > 0`,
+                });
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (containsVariable(argNode, varName)) {
+            if (hasNonAlgebraicConstraintNode(argNode, varName)) hasNonAlgConstraint = true;
+            const argExpr = formatAstExpr(argNode);
+            const argLatex = formatAstLatex(argNode);
+            pushCond({
+              kind: 'logarithm',
+              targetExpr: callExpr,
+              conditionExpr: `${argExpr} > 0`,
+              latex: `${argLatex} > 0`,
+            });
+          }
+          return;
+        }
         if (!containsVariable(n.arg, varName)) return;
         const argExpr = formatAstExpr(n.arg);
         const argLatex = formatAstLatex(n.arg);
-        const callExpr = formatAstExpr(n);
         if (n.name === 'sqrt') {
           if (hasNonAlgebraicConstraintNode(n.arg, varName)) hasNonAlgConstraint = true;
           pushCond({
@@ -557,7 +613,39 @@ export function analyzeExactDomain(
   const varName = resolved.variable;
   const info = collectConditionsFromAst(resolved.ast, varName);
 
-  if (info.hasPeriodicTrig || info.hasNonAlgConstraint || info.hasVarExponent) {
+  const hasTrigOrStepCall = (node: ExprNode): boolean => {
+    switch (node.kind) {
+      case 'number':
+      case 'ident':
+        return false;
+      case 'unary':
+        return hasTrigOrStepCall(node.arg);
+      case 'binary':
+        return hasTrigOrStepCall(node.left) || hasTrigOrStepCall(node.right);
+      case 'call':
+        if (
+          node.name === 'sin' ||
+          node.name === 'cos' ||
+          node.name === 'tan' ||
+          node.name === 'cot' ||
+          node.name === 'sec' ||
+          node.name === 'csc' ||
+          node.name === 'asin' ||
+          node.name === 'acos' ||
+          node.name === 'atan' ||
+          node.name === 'floor' ||
+          node.name === 'ceil' ||
+          node.name === 'round' ||
+          node.name === 'trunc' ||
+          node.name === 'sign'
+        ) {
+          return true;
+        }
+        return getCallArgs(node).some(hasTrigOrStepCall);
+    }
+  };
+
+  const makeNonExactFallback = (): ExactDomainAnalysis => {
     const condText = info.conditions.map((c) => c.conditionExpr).join(' ∧ ');
     const condLatex = info.conditions.map((c) => c.latex).join(' \\land ');
     return {
@@ -572,6 +660,10 @@ export function analyzeExactDomain(
       latex: condLatex ? `\\{ ${varName} \\in \\mathbb{R} \\mid ${condLatex} \\}` : '\\mathbb{R}',
       isAllReal: false,
     };
+  };
+
+  if (info.hasPeriodicTrig || info.hasVarExponent || (info.hasNonAlgConstraint && hasTrigOrStepCall(resolved.ast))) {
+    return makeNonExactFallback();
   }
 
   let domainSet: IntervalSetEntity;
@@ -595,6 +687,9 @@ export function analyzeExactDomain(
         latex: empty.latex,
         isAllReal: false,
       };
+    }
+    if (info.hasNonAlgConstraint) {
+      return makeNonExactFallback();
     }
     return {
       domainSet: null,
@@ -1413,6 +1508,67 @@ function tryExactRangeFromAst(
   }
 
   if (simplified.kind === 'call') {
+    if (simplified.name === 'logBase') {
+      const callArgs = getCallArgs(simplified);
+      if (callArgs.length !== 2 || containsVariable(callArgs[0]!, varName)) return null;
+      let baseVal = Number.NaN;
+      try {
+        baseVal = evaluateAst(callArgs[0]!, {});
+      } catch {
+        return null;
+      }
+      if (!Number.isFinite(baseVal) || baseVal <= 0 || baseVal === 1) return null;
+      const inner = tryExactRangeFromAst(callArgs[1]!, varName, domainIntervals, operation);
+      if (!inner) return null;
+
+      const mapLogEp = (ep: AlgEndpoint): AlgEndpoint | null => {
+        if (ep.kind === 'negInf') return null;
+        if (ep.kind === 'posInf') return baseVal > 1 ? posInfEndpoint() : negInfEndpoint();
+        const s = ep.scalar!;
+        const sgn = algSign(s);
+        if (sgn === 0) {
+          if (!ep.open) return null;
+          return baseVal > 1 ? negInfEndpoint() : posInfEndpoint();
+        }
+        if (sgn < 0) return null;
+        const v = algValue(s);
+        if (Math.abs(v - 1) <= 1e-12) return scalarEndpoint(algFromRat(RAT_ZERO), ep.open);
+        if (s.kind === 'rat') {
+          try {
+            const ev = evaluateExact(
+              makeCallNode('logBase', [callArgs[0]!, parseExpression(ratToString(s.r))]),
+              {},
+            );
+            if (ev.isExact && ev.rat) {
+              return scalarEndpoint(algFromRat(ev.rat), ep.open);
+            }
+          } catch {
+            // fallback numeric scalar
+          }
+        }
+        const lv = Math.log(v) / Math.log(baseVal);
+        return scalarEndpoint(algFromNumber(lv), ep.open);
+      };
+
+      const out: AlgInterval[] = [];
+      for (const iv of inner.intervals) {
+        const l = mapLogEp(iv.start);
+        const r = mapLogEp(iv.end);
+        if (!l || !r) return null;
+        out.push(makeAlgIntervalFromTwoEnds(l, r));
+      }
+      const allExact = out.every(
+        (iv) =>
+          (iv.start.kind !== 'scalar' || iv.start.scalar!.kind !== 'expr' || iv.start.scalar!.isExact) &&
+          (iv.end.kind !== 'scalar' || iv.end.scalar!.kind !== 'expr' || iv.end.scalar!.isExact),
+      );
+      return {
+        intervals: normalizeAlgIntervals(out),
+        method: 'algebraic-composition',
+        isExact: inner.isExact && allExact,
+      };
+    }
+
     const inner = tryExactRangeFromAst(simplified.arg, varName, domainIntervals, operation);
     if (!inner) return null;
 
@@ -1497,27 +1653,28 @@ function tryExactRangeFromAst(
 
     if (simplified.name === 'ln' || simplified.name === 'log' || simplified.name === 'log2') {
       const base = simplified.name === 'ln' ? Math.E : simplified.name === 'log' ? 10 : 2;
+      const mapLogEp = (ep: AlgEndpoint): AlgEndpoint | null => {
+        if (ep.kind === 'negInf') return null;
+        if (ep.kind === 'posInf') return posInfEndpoint();
+        const s = ep.scalar!;
+        const v = algValue(s);
+        if (v < -1e-12) return null;
+        if (Math.abs(v) <= 1e-12) return ep.open ? negInfEndpoint() : null;
+        if (Math.abs(v - 1) <= 1e-12) return scalarEndpoint(algFromRat(RAT_ZERO), ep.open);
+        if (base === 2 || base === 10) {
+          const lv = base === 2 ? Math.log2(v) : Math.log10(v);
+          const rInt = Math.round(lv);
+          if (Math.abs(lv - rInt) <= 1e-12) return scalarEndpoint(algFromRat(ratParse(rInt)), ep.open);
+          return scalarEndpoint(algFromNumber(lv), ep.open);
+        }
+        return scalarEndpoint(algFromNumber(Math.log(v)), ep.open);
+      };
       const out: AlgInterval[] = [];
       for (const iv of inner.intervals) {
-        const mapped = mapIntervalMonotonicNonDec(
-          iv,
-          (s) => {
-            const v = algValue(s);
-            if (v <= 0) return null;
-            if (Math.abs(v - 1) <= 1e-12) return algFromRat(RAT_ZERO);
-            if (base === 2 || base === 10) {
-              const lv = base === 2 ? Math.log2(v) : Math.log10(v);
-              const rInt = Math.round(lv);
-              if (Math.abs(lv - rInt) <= 1e-12) return algFromRat(ratParse(rInt));
-              return algFromNumber(lv);
-            }
-            return algFromNumber(Math.log(v));
-          },
-          negInfEndpoint(),
-          posInfEndpoint(),
-        );
-        if (!mapped) return null;
-        out.push(mapped);
+        const l = mapLogEp(iv.start);
+        const r = mapLogEp(iv.end);
+        if (!l || !r) return null;
+        out.push(makeAlgIntervalFromTwoEnds(l, r));
       }
       const allExact = out.every(
         (iv) =>
@@ -2098,6 +2255,24 @@ function peelSingleOccurrenceInverse(
           effectiveDomain,
           operation,
         );
+      case 'logBase': {
+        const callArgs = getCallArgs(simplified);
+        if (callArgs.length !== 2 || containsVariable(callArgs[0]!, varName)) return null;
+        let baseVal = Number.NaN;
+        try {
+          baseVal = evaluateAst(callArgs[0]!, {});
+        } catch {
+          return null;
+        }
+        if (!Number.isFinite(baseVal) || baseVal <= 0 || baseVal === 1) return null;
+        return peelSingleOccurrenceInverse(
+          callArgs[1]!,
+          varName,
+          { kind: 'binary', op: '^', left: callArgs[0]!, right: rhsAst },
+          effectiveDomain,
+          operation,
+        );
+      }
       case 'abs': {
         const innerRange = computeRange(formatAstExpr(arg), {
           domain: effectiveDomain,

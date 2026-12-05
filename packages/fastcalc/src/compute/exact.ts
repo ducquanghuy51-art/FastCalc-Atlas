@@ -19,7 +19,7 @@ import {
   ratToString,
   welfordStats,
 } from '../internal/math/index.js';
-import { evaluateAst, parseExpression, type ExprNode } from '../internal/parser/index.js';
+import { evaluateAst, getCallArgs, parseExpression, type ExprNode } from '../internal/parser/index.js';
 import { deepFreeze } from '../internal/utils/freeze.js';
 import { assertPlainObject, rejectUnknownKeys } from '../internal/validation/index.js';
 import type {
@@ -166,6 +166,40 @@ function ratToExactPow(base: BigRat, exp: BigRat, operation: string): BigRat {
   return ratPow(ratNormalize(numRoot, denRoot), e.num);
 }
 
+function tryExactRatLog(base: BigRat, val: BigRat): BigRat | null {
+  const b = ratNormalize(base.num, base.den);
+  const v = ratNormalize(val.num, val.den);
+  if (b.num <= 0n || v.num <= 0n) return null;
+  if (b.num === 1n && b.den === 1n) return null;
+  if (v.num === 1n && v.den === 1n) return { num: 0n, den: 1n };
+
+  // Solve b^(p/q) = v <=> b^p = v^q with gcd(|p|, q) = 1
+  for (let q = 1n; q <= 16n; q += 1n) {
+    const vPowQ = ratPow(v, q);
+    if (vPowQ.num > 10n ** 36n || vPowQ.den > 10n ** 36n) break;
+    // Check positive p
+    for (let p = 1n; p <= 48n; p += 1n) {
+      if (gcdBigInt(p, q) !== 1n) continue;
+      const bPowP = ratPow(b, p);
+      if (ratEquals(bPowP, vPowQ)) {
+        return ratNormalize(p, q);
+      }
+      if (bPowP.num > 10n ** 36n || bPowP.den > 10n ** 36n) break;
+    }
+    // Check negative p
+    const bInv = ratDiv({ num: 1n, den: 1n }, b);
+    for (let p = 1n; p <= 48n; p += 1n) {
+      if (gcdBigInt(p, q) !== 1n) continue;
+      const bPowNegP = ratPow(bInv, p);
+      if (ratEquals(bPowNegP, vPowQ)) {
+        return ratNormalize(-p, q);
+      }
+      if (bPowNegP.num > 10n ** 36n || bPowNegP.den > 10n ** 36n) break;
+    }
+  }
+  return null;
+}
+
 function evalNodeExact(
   node: ExprNode,
   vars: Readonly<Record<string, BigRat>>,
@@ -210,7 +244,16 @@ function evalNodeExact(
       }
     }
     case 'call': {
-      const arg = evalNodeExact(node.arg, vars, operation);
+      const args = getCallArgs(node);
+      if (node.name === 'logBase') {
+        if (args.length !== 2) throw new NonExactSignal();
+        const baseVal = evalNodeExact(args[0]!, vars, operation);
+        const xVal = evalNodeExact(args[1]!, vars, operation);
+        const exactLog = tryExactRatLog(baseVal, xVal);
+        if (exactLog) return exactLog;
+        throw new NonExactSignal();
+      }
+      const arg = evalNodeExact(args[0]!, vars, operation);
       switch (node.name) {
         case 'abs':
           return ratAbs(arg);
@@ -246,6 +289,24 @@ function evalNodeExact(
           return ratToExactPow(arg, { num: 1n, den: 2n }, operation);
         case 'cbrt':
           return ratToExactPow(arg, { num: 1n, den: 3n }, operation);
+        case 'log2': {
+          const exactLog = tryExactRatLog({ num: 2n, den: 1n }, arg);
+          if (exactLog) return exactLog;
+          throw new NonExactSignal();
+        }
+        case 'log': {
+          const exactLog = tryExactRatLog({ num: 10n, den: 1n }, arg);
+          if (exactLog) return exactLog;
+          throw new NonExactSignal();
+        }
+        case 'ln': {
+          if (arg.num === 1n && arg.den === 1n) return ratNormalize(0n, 1n);
+          throw new NonExactSignal();
+        }
+        case 'exp': {
+          if (arg.num === 0n) return ratNormalize(1n, 1n);
+          throw new NonExactSignal();
+        }
         default:
           throw new NonExactSignal();
       }

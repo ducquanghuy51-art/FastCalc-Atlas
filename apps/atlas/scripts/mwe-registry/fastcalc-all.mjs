@@ -966,4 +966,29 @@ return {
   gpBranches: gpInv.branches.map((b) => ({ u1: b.u1.exact, q: b.step.exact, s5: b.sumAtN?.exact })),
   infSum: infGp.infiniteSum?.exact,
 };`,
+
+  // === 16. Grade 11-12 Exponential & Logarithmic Equations & Inequalities (2) ===
+  solveExpLogEquation: `import { solveExpLogEquation } from 'fastcalc';
+
+const subst = solveExpLogEquation('4^x - 5*2^x + 4 = 0');
+const changeBase = solveExpLogEquation('logBase(2, x) + logBase(4, x) = 3');
+const conjugate = solveExpLogEquation('(2 + sqrt(3))^x + (2 - sqrt(3))^x = 4');
+return {
+  substType: subst.equationType,
+  substRoots: subst.solutions.map((s) => s.exact),
+  changeBaseRoots: changeBase.solutions.map((s) => s.exact),
+  conjugateRoots: conjugate.solutions.map((s) => s.exact),
+};`,
+
+  solveExpLogInequality: `import { solveExpLogInequality } from 'fastcalc';
+
+const decLog = solveExpLogInequality('logBase(0.5, x - 1) >= -2');
+const expQuad = solveExpLogInequality('4^x - 5*2^x + 4 < 0');
+const varBase = solveExpLogInequality('logBase(x, 2) > 1');
+return {
+  decLogDomain: decLog.domain.notation,
+  decLogNotation: decLog.notation,
+  expQuadNotation: expQuad.notation,
+  varBaseNotation: varBase.notation,
+};`,
 };

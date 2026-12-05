@@ -20,6 +20,8 @@ import {
   compileExpression,
   evaluateAst,
   extractVariables,
+  getCallArgs,
+  makeCallNode,
   parseExpression,
   type ExprNode,
 } from '../internal/parser/index.js';
@@ -75,8 +77,8 @@ import {
   normalizeIntervals,
 } from './intervals.js';
 
-const DEFAULT_FALLBACK_RANGE: readonly [number, number] = [-100, 100];
-const DEFAULT_TOLERANCE = 1e-8;
+export const DEFAULT_FALLBACK_RANGE: readonly [number, number] = [-100, 100];
+export const DEFAULT_TOLERANCE = 1e-8;
 const MAX_CONSTRAINT_DEPTH = 4;
 const MAX_SYSTEM_DEPTH = 3;
 
@@ -386,7 +388,7 @@ export function sqrtOfAlgScalar(s: AlgScalar): AlgScalar | null {
 // AST Helpers: Evaluation, Rational Function Conversion, Substitution
 // ============================================================================
 
-function findSingleVar(asts: readonly ExprNode[], explicitVar?: string, operation = 'solveEquation'): string {
+export function findSingleVar(asts: readonly ExprNode[], explicitVar?: string, operation = 'solveEquation'): string {
   if (explicitVar !== undefined) {
     return validateId(explicitVar, operation);
   }
@@ -413,7 +415,10 @@ export function substituteAstVar(node: ExprNode, varName: string, replacement: E
     case 'unary':
       return { kind: 'unary', op: node.op, arg: substituteAstVar(node.arg, varName, replacement) };
     case 'call':
-      return { kind: 'call', name: node.name, arg: substituteAstVar(node.arg, varName, replacement) };
+      return makeCallNode(
+        node.name,
+        getCallArgs(node).map((a) => substituteAstVar(a, varName, replacement)),
+      );
     case 'binary':
       return {
         kind: 'binary',
@@ -543,9 +548,11 @@ function containsCallOrNonPoly(node: ExprNode, fnName?: string): boolean {
       return containsCallOrNonPoly(node.arg, fnName);
     case 'binary':
       return containsCallOrNonPoly(node.left, fnName) || containsCallOrNonPoly(node.right, fnName);
-    case 'call':
+    case 'call': {
+      const args = getCallArgs(node);
       if (!fnName) return true;
-      return node.name === fnName || containsCallOrNonPoly(node.arg, fnName);
+      return node.name === fnName || args.some((a) => containsCallOrNonPoly(a, fnName));
+    }
   }
 }
 
@@ -562,7 +569,7 @@ function collectCalls(node: ExprNode, fnName: string, out: ExprNode[] = []): Exp
       return out;
     case 'call':
       if (node.name === fnName) out.push(node);
-      collectCalls(node.arg, fnName, out);
+      for (const a of getCallArgs(node)) collectCalls(a, fnName, out);
       return out;
   }
 }
@@ -576,7 +583,7 @@ function astSignature(node: ExprNode): string {
     case 'unary':
       return `(${node.op}${astSignature(node.arg)})`;
     case 'call':
-      return `${node.name}(${astSignature(node.arg)})`;
+      return `${node.name}(${getCallArgs(node).map(astSignature).join(',')})`;
     case 'binary':
       return `(${astSignature(node.left)}${node.op}${astSignature(node.right)})`;
   }
@@ -591,7 +598,10 @@ function replaceSubAst(node: ExprNode, targetSig: string, replacement: ExprNode)
     case 'unary':
       return { kind: 'unary', op: node.op, arg: replaceSubAst(node.arg, targetSig, replacement) };
     case 'call':
-      return { kind: 'call', name: node.name, arg: replaceSubAst(node.arg, targetSig, replacement) };
+      return makeCallNode(
+        node.name,
+        getCallArgs(node).map((a) => replaceSubAst(a, targetSig, replacement)),
+      );
     case 'binary':
       return {
         kind: 'binary',
@@ -602,7 +612,7 @@ function replaceSubAst(node: ExprNode, targetSig: string, replacement: ExprNode)
   }
 }
 
-function evalAstWithAlg(
+export function evalAstWithAlg(
   node: ExprNode,
   varName: string,
   x: AlgScalar,
@@ -628,7 +638,7 @@ function evalAstWithAlg(
   return { ok: true, value: v, exactZero: Math.abs(v) <= tol ? null : false };
 }
 
-function evalExprStringWithAlg(node: ExprNode, varName: string, x: AlgScalar, tol = 1e-8): boolean {
+export function evalExprStringWithAlg(node: ExprNode, varName: string, x: AlgScalar, tol = 1e-8): boolean {
   const res = evalAstWithAlg(node, varName, x, tol);
   if (!res.ok) return false;
   if (res.exactZero !== null) return res.exactZero;
@@ -684,8 +694,10 @@ export function collectDomainConstraints(
   }
 
   const denominators: ExprNode[] = [];
+  const notOneBaseExprs: ExprNode[] = [];
   const nonNegativeExprs: ExprNode[] = [];
   const positiveExprs: ExprNode[] = [];
+  let hasConstantInvalidDomain = false;
 
   const walk = (n: ExprNode): void => {
     switch (n.kind) {
@@ -724,21 +736,49 @@ export function collectDomainConstraints(
           }
         }
         return;
-      case 'call':
-        walk(n.arg);
+      case 'call': {
+        const callArgs = getCallArgs(n);
+        for (const a of callArgs) walk(a);
         if (n.name === 'sqrt') {
           nonNegativeExprs.push(n.arg);
         } else if (n.name === 'ln' || n.name === 'log' || n.name === 'log2') {
           positiveExprs.push(n.arg);
+        } else if (n.name === 'logBase' && callArgs.length === 2) {
+          const baseNode = callArgs[0]!;
+          const argNode = callArgs[1]!;
+          positiveExprs.push(argNode);
+          if (extractVariables(baseNode).includes(varName)) {
+            positiveExprs.push(baseNode);
+            notOneBaseExprs.push({
+              kind: 'binary',
+              op: '-',
+              left: baseNode,
+              right: { kind: 'number', value: 1 },
+            });
+          } else {
+            try {
+              const bv = evaluateAst(baseNode, {});
+              if (!Number.isFinite(bv) || bv <= 0 || Math.abs(bv - 1) <= 1e-12) {
+                hasConstantInvalidDomain = true;
+              }
+            } catch {
+              hasConstantInvalidDomain = true;
+            }
+          }
         } else if (n.name === 'asin' || n.name === 'acos') {
           nonNegativeExprs.push({ kind: 'binary', op: '+', left: n.arg, right: { kind: 'number', value: 1 } });
           nonNegativeExprs.push({ kind: 'binary', op: '-', left: { kind: 'number', value: 1 }, right: n.arg });
         }
         return;
+      }
     }
   };
 
   for (const ast of asts) walk(ast);
+
+  if (hasConstantInvalidDomain) {
+    return { domain: buildIntervalEntity([], {}, operation), excludedValues: [] };
+  }
 
   for (const den of denominators) {
     const vars = extractVariables(den);
@@ -762,6 +802,25 @@ export function collectDomainConstraints(
         'Denominator is identically zero.',
         { reason: 'division-by-zero' },
       );
+    }
+    for (const s of solved.algSolutions) {
+      excluded.push(s);
+    }
+  }
+
+  for (const notOneExpr of notOneBaseExprs) {
+    const solved = solveEquationAst(
+      notOneExpr,
+      { kind: 'number', value: 0 },
+      varName,
+      DEFAULT_FALLBACK_RANGE,
+      DEFAULT_TOLERANCE,
+      undefined,
+      operation,
+      depth + 1,
+    );
+    if (solved.status === 'infinite') {
+      return { domain: buildIntervalEntity([], {}, operation), excludedValues: [] };
     }
     for (const s of solved.algSolutions) {
       excluded.push(s);
@@ -802,7 +861,7 @@ export function collectDomainConstraints(
 // Core Polynomial Equation Solver (Degree 0, 1, 2, 4 biquadratic, >= 3)
 // ============================================================================
 
-interface InternalEqResult {
+export interface InternalEqResult {
   readonly equationType: EquationType;
   readonly status: EquationSolutionStatus;
   readonly algSolutions: readonly AlgScalar[];
@@ -810,6 +869,28 @@ interface InternalEqResult {
   readonly solutionIntervals?: readonly RealInterval[] | undefined;
   readonly discriminant?: ExactScalar | undefined;
   readonly vieta?: EquationVietaResult | undefined;
+}
+
+export type ExpLogEqHook = (
+  lhsAst: ExprNode,
+  rhsAst: ExprNode,
+  varName: string,
+  domain: IntervalSetEntity,
+  excludedValues: readonly AlgScalar[],
+  range: readonly [number, number],
+  tolerance: number,
+  signal: AbortSignal | { readonly aborted: boolean } | undefined,
+  operation: string,
+  depth: number,
+) => (InternalEqResult & {
+  readonly domain: IntervalSetEntity;
+  readonly excludedValues: readonly AlgScalar[];
+  readonly normalizedAst: ExprNode;
+}) | null;
+
+let registeredExpLogHook: ExpLogEqHook | null = null;
+export function registerExpLogEquationHook(hook: ExpLogEqHook): void {
+  registeredExpLogHook = hook;
 }
 
 function solveQuadraticIntegerCoeffs(A: bigint, B: bigint, C: bigint): {
@@ -1205,7 +1286,7 @@ function splitBySingleAtom(
   };
 }
 
-function solveEquationAst(
+export function solveEquationAst(
   lhsAst: ExprNode,
   rhsAst: ExprNode,
   varName: string,
@@ -1434,7 +1515,7 @@ function solveEquationAst(
     // Recompute active radical keys present in poly
     const activeRad = radKeys.filter((rk) => [...poly.values()].some((t) => (t.factors[rk.key] ?? 0) > 0));
 
-    if (activeRad.length === 0) {
+    if (radKeys.length > 0 && activeRad.length === 0) {
       // Radicals squared away cleanly! Re-solve resulting algebraic AST
       const reducedAst = polyMapToAst(poly, atomRegistry);
       const sub = solveEquationAst(reducedAst, { kind: 'number', value: 0 }, varName, range, tolerance, signal, operation, depth + 1);
@@ -1554,6 +1635,23 @@ function solveEquationAst(
         return filterAndCheck(sub.algSolutions, 'radical');
       }
     }
+  }
+
+  // 3b. Exponential & Logarithmic symbolic hook (when registered)
+  if (registeredExpLogHook && depth <= MAX_CONSTRAINT_DEPTH) {
+    const expLogRes = registeredExpLogHook(
+      lhsAst,
+      rhsAst,
+      varName,
+      domain,
+      excludedValues,
+      range,
+      tolerance,
+      signal,
+      operation,
+      depth,
+    );
+    if (expLogRes) return expLogRes;
   }
 
   // 4. Rational / Polynomial equation via toRationalPoly
@@ -1834,7 +1932,7 @@ function compareWithOp(val: number, op: IneqOp, tol = 1e-11): boolean {
   }
 }
 
-function solveSingleInequalityAst(
+export function solveSingleInequalityAst(
   lhsAst: ExprNode,
   op: IneqOp,
   rhsAst: ExprNode,
@@ -1851,6 +1949,29 @@ function solveSingleInequalityAst(
 
   // Collect roots of lhs = rhs
   const eqRes = solveEquationAst(lhsAst, rhsAst, varName, range, DEFAULT_TOLERANCE, signal, operation, depth + 1);
+  if (eqRes.status === 'infinite') {
+    const holdsIdentically = op === '>=' || op === '<=';
+    const solIntervals = holdsIdentically && !domain.isEmpty ? domain.intervals : [];
+    const solutionSet = buildIntervalEntity(normalizeIntervals(solIntervals, operation), {}, operation);
+    const segments: InequalitySignSegment[] = domain.intervals.map((iv) => ({
+      interval: iv,
+      sign: '0',
+      included: holdsIdentically,
+    }));
+    return deepFreeze({
+      kind: 'inequality-solution',
+      variable: varName,
+      isSystem: false,
+      domain,
+      solutionSet,
+      criticalPoints: [],
+      signSegments: segments,
+      notation: solutionSet.notation,
+      latex: solutionSet.latex,
+      contains: solutionSet.contains,
+    });
+  }
+
   const critList: AlgScalar[] = [...excludedValues, ...eqRes.algSolutions];
 
   // Add finite endpoints of domain
@@ -1859,14 +1980,17 @@ function solveSingleInequalityAst(
     if (Number.isFinite(iv.end)) critList.push(algFromNumber(iv.end));
   }
 
-  // Dedupe critList cleanly (prefer exact rat/quad over numeric expr when values match)
+  // Dedupe critList cleanly (prefer exact rat/quad/exact-expr over numeric float when values match)
   const sortedRaw = [...critList].sort((a, b) => algValue(a) - algValue(b));
   const criticalAlg: AlgScalar[] = [];
   for (const c of sortedRaw) {
     const prev = criticalAlg[criticalAlg.length - 1];
     if (!prev || Math.abs(algValue(prev) - algValue(c)) > 1e-9) {
       criticalAlg.push(c);
-    } else if (prev.kind === 'expr' && c.kind !== 'expr') {
+    } else if (
+      prev.kind === 'expr' &&
+      (c.kind !== 'expr' || (!prev.isExact && c.isExact))
+    ) {
       criticalAlg[criticalAlg.length - 1] = c;
     }
   }
@@ -1907,8 +2031,8 @@ function solveSingleInequalityAst(
             included: false,
           });
         } else {
-          const sign: '+' | '-' | '0' = Math.abs(y) <= 1e-12 ? '0' : y > 0 ? '+' : '-';
-          const inc = compareWithOp(y, op);
+          const sign: '+' | '-' | '0' = Math.abs(y) <= 1e-15 ? '0' : y > 0 ? '+' : '-';
+          const inc = compareWithOp(y, op, 1e-15);
           const iv: RealInterval = { start: lo, end: hi, startOpen: true, endOpen: true };
           segments.push({ interval: iv, sign, included: inc });
           if (inc) includedIntervals.push(iv);

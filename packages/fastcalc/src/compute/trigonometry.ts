@@ -19,6 +19,8 @@ import {
   compileExpression,
   evaluateAst,
   extractVariables,
+  getCallArgs,
+  makeCallNode,
   parseExpression,
   type ExprNode,
 } from '../internal/parser/index.js';
@@ -172,8 +174,9 @@ function containsPi(node: ExprNode): boolean {
     case 'ident':
       return node.name === 'pi' || node.name === 'PI';
     case 'unary':
-    case 'call':
       return containsPi(node.arg);
+    case 'call':
+      return getCallArgs(node).some(containsPi);
     case 'binary':
       return containsPi(node.left) || containsPi(node.right);
   }
@@ -1079,9 +1082,10 @@ function rewriteSpecialTrigAst(node: ExprNode, rules: string[]): ExprNode {
       case 'binary':
         return simplifyAstNode({ kind: 'binary', op: n.op, left: recur(n.left), right: recur(n.right) });
       case 'call': {
-        const inner = recur(n.arg);
+        const mappedArgs = getCallArgs(n).map(recur);
+        const inner = mappedArgs[0]!;
         if (!['sin', 'cos', 'tan', 'cot', 'sec', 'csc'].includes(n.name)) {
-          return { kind: 'call', name: n.name, arg: inner };
+          return makeCallNode(n.name, mappedArgs);
         }
         // Check exact constant angle multiple of pi
         const piMult = tryExactPiMultipleFromAst(inner);
@@ -1281,7 +1285,7 @@ function expandTrigAst(node: ExprNode, rules: string[]): ExprNode {
 function reducePowerAst(node: ExprNode, rules: string[]): ExprNode {
   const recur = (n: ExprNode): ExprNode => {
     if (n.kind === 'unary') return simplifyAstNode({ kind: 'unary', op: n.op, arg: recur(n.arg) });
-    if (n.kind === 'call') return { kind: 'call', name: n.name, arg: recur(n.arg) };
+    if (n.kind === 'call') return makeCallNode(n.name, getCallArgs(n).map(recur));
     if (n.kind !== 'binary') return n;
     const left = recur(n.left);
     const right = recur(n.right);
@@ -1351,7 +1355,7 @@ function flattenMulFactors(node: ExprNode): ExprNode[] {
 function productToSumAst(node: ExprNode, rules: string[]): ExprNode {
   const applyOnProd = (n: ExprNode): ExprNode => {
     if (n.kind === 'unary') return simplifyAstNode({ kind: 'unary', op: n.op, arg: applyOnProd(n.arg) });
-    if (n.kind === 'call') return { kind: 'call', name: n.name, arg: applyOnProd(n.arg) };
+    if (n.kind === 'call') return makeCallNode(n.name, getCallArgs(n).map(applyOnProd));
     if (n.kind !== 'binary') return n;
     if (n.op !== '*') {
       return simplifyAstNode({ kind: 'binary', op: n.op, left: applyOnProd(n.left), right: applyOnProd(n.right) });
@@ -2380,7 +2384,7 @@ function collectTrigDomainConditions(
         }
         return;
       case 'call':
-        walk(n.arg);
+        for (const a of getCallArgs(n)) walk(a);
         if (n.name === 'tan' || n.name === 'sec') {
           const aExpr = formatAstExpr(n.arg);
           const vars = extractVariables(n.arg);
@@ -2957,7 +2961,7 @@ function solveTrigExprInternal(
         }
         if (n.kind === 'unary') return { kind: 'unary', op: n.op, arg: walk(n.arg) };
         if (n.kind === 'binary') return { kind: 'binary', op: n.op, left: walk(n.left), right: walk(n.right) };
-        if (n.kind === 'call') return { kind: 'call', name: n.name, arg: walk(n.arg) };
+        if (n.kind === 'call') return makeCallNode(n.name, getCallArgs(n).map(walk));
         return n;
       };
       return combineLikeAdditiveTerms(simplifyAstNode(walk(simplified)));
