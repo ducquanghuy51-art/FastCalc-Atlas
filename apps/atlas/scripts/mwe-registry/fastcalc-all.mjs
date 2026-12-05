@@ -991,4 +991,81 @@ return {
   expQuadNotation: expQuad.notation,
   varBaseNotation: varBase.notation,
 };`,
+
+  // === 17. Wave 16: Complex Numbers, Plane Analytic Geometry & Continuous Probability (6) ===
+  computeComplex: `import { computeComplex } from 'fastcalc';
+
+const arith = computeComplex('(1 + 2*i)/(3 - i) + i^2025');
+const roots = computeComplex(-16, { op: 'roots', rootOrder: 4 });
+const eq = computeComplex('z^2 - 2*z + 5 = 0', { op: 'solve' });
+return {
+  arithCartesian: arith.value.cartesian,
+  modulus: arith.value.modulus,
+  polarR: Number(arith.value.polarForm.r.toFixed(4)),
+  fourthRoots: roots.roots.map((r) => r.cartesian),
+  quadSolutions: eq.solutions.map((s) => s.cartesian),
+  vietaSum: eq.vieta?.sum.cartesian,
+};`,
+
+  computeComplexLocus: `import { computeComplexLocus } from 'fastcalc';
+
+const circleMin = computeComplexLocus('|z - 3 - 4*i| = 2', { extremum: 'max:|z|' });
+const lineMin = computeComplexLocus('|z - 1| = |z + i|', { extremum: 'min:|z - 2 - 2*i|' });
+return {
+  circleType: circleMin.locusType,
+  circleCenter: circleMin.center?.cartesian,
+  circleRadius: circleMin.radius,
+  maxModulus: circleMin.max?.exact?.exact,
+  maxAtZ: circleMin.max?.z.cartesian,
+  lineEq: lineMin.line?.equation,
+  lineMinDist: lineMin.min?.exact?.exact,
+};`,
+
+  computePolarAnalysis: `import { createPolar, computePolarAnalysis } from 'fastcalc';
+
+const cardioid = createPolar('2*(1 + cos(theta))', { thetaRange: [0, 2 * Math.PI] });
+const analysis = computePolarAnalysis(cardioid, { at: Math.PI / 3, steps: 300 });
+return {
+  arcLength: Number(analysis.arcLength.toFixed(6)),
+  sectorArea: Number(analysis.sectorArea.toFixed(6)),
+  symXAxis: analysis.symmetry.xAxis,
+  tangentAtPiOver3: analysis.tangent?.line.equation,
+  horizontalCount: analysis.horizontalTangents.length,
+  verticalCount: analysis.verticalTangents.length,
+};`,
+
+  computeImplicitAnalysis: `import { createImplicit, computeImplicitAnalysis } from 'fastcalc';
+
+const curve = createImplicit('x^2 + y^2 - 25', { bounds: { x: [-6, 6], y: [-6, 6] } });
+const info = computeImplicitAnalysis(curve, { resolution: 50, at: [3, 4] });
+return {
+  contours: info.contours.length,
+  arcLength: Number(info.totalArcLength.toFixed(4)),
+  gradientAt3_4: info.tangent?.gradient,
+  tangentLine: info.tangent?.tangentLine?.equation,
+  normalLine: info.tangent?.normalLine?.equation,
+};`,
+
+  computeContinuousDistribution: `import { computeContinuousDistribution } from 'fastcalc';
+
+const normal = computeContinuousDistribution({ family: 'normal', mean: 10, stdDev: 2 }, { interval: [8, 12], quantile: 0.975 });
+const custom = computeContinuousDistribution('x', { range: [0, 2], normalize: true, interval: [0, 1] });
+return {
+  normalProb1Sigma: Number((normal.intervalProbability ?? 0).toFixed(4)),
+  normalQuantile975: Number((normal.quantileValue ?? 0).toFixed(4)),
+  customMean: Number(custom.mean.toFixed(4)),
+  customVar: Number(custom.variance.toFixed(4)),
+  customP01: Number((custom.intervalProbability ?? 0).toFixed(4)),
+};`,
+
+  welfordStats: `import { welfordStats } from 'fastcalc';
+
+const stats = welfordStats([10, 12, 14, 16, 18]);
+return {
+  n: stats.n,
+  mean: stats.mean,
+  m2: stats.m2,
+  varPop: stats.varPop,
+  varSample: stats.varSample,
+};`,
 };

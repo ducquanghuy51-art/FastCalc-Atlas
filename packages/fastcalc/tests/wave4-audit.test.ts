@@ -34,7 +34,7 @@ test('fastcalc v2 package.json contract (8 subpaths, 0 deps, sideEffects: false)
   }
 });
 
-test('fastcalc v2 runtime API surface budget (60-140) & all exports defined', async () => {
+test('fastcalc v2 runtime API surface budget (60-160) & all exports defined', async () => {
   const unique = new Set<string>();
   for (const [sub, target] of Object.entries(pkgJson.exports)) {
     if (sub === './types') continue;
@@ -45,7 +45,7 @@ test('fastcalc v2 runtime API surface budget (60-140) & all exports defined', as
     }
   }
   assert.ok(
-    unique.size >= 60 && unique.size <= 140,
-    `Runtime exports (${unique.size}) outside budget [60, 140]`,
+    unique.size >= 60 && unique.size <= 160,
+    `Runtime exports (${unique.size}) outside budget [60, 160]`,
   );
 });

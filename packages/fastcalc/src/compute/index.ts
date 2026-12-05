@@ -2,6 +2,7 @@ import {
   createFunction,
   type ConicEntity,
   type FunctionEntity,
+  type ImplicitEntity,
   type ParametricEntity,
   type PiecewiseEntity,
   type PolarEntity,
@@ -22,6 +23,8 @@ import {
 } from '../internal/validation/index.js';
 import type {
   AbortSignalLike,
+  Bounds,
+  ComputeConicOptions,
   DomainCondition,
   ExactScalar,
   IntervalSetEntity,
@@ -42,6 +45,15 @@ import {
   trySymbolicDerivativeAst,
 } from './calculus-analysis.js';
 import { solveEquation } from './equations.js';
+import {
+  analyzeConicFull,
+  computeImplicitAnalysis,
+  computePolarAnalysis,
+  extractMarchingSquares,
+  polarTangentAtLineEquation,
+  sampleConicCurvePath,
+  type FullConicAnalysisResult,
+} from './geometry-analysis.js';
 import {
   analyzeExactDomain,
   analyzeSymbolicInverse,
@@ -234,8 +246,8 @@ function findRootsInRange(
 // ============================================================================
 
 export interface ComputeAreaOptions {
-  readonly range: readonly [number, number];
-  readonly second?: EvaluableTarget | undefined;
+  readonly range?: readonly [number, number] | undefined;
+  readonly second?: EvaluableTarget | PolarEntity | undefined;
   readonly signed?: boolean | undefined;
   readonly steps?: number | undefined;
   readonly signal?: AbortSignalLike | undefined;
@@ -247,16 +259,48 @@ export interface AreaResult {
   readonly signed: boolean;
 }
 
-export function computeArea(target: EvaluableTarget, options: ComputeAreaOptions): AreaResult {
+export function computeArea(
+  target: EvaluableTarget | PolarEntity,
+  options: ComputeAreaOptions,
+): AreaResult {
   assertPlainObject(options, 'computeArea');
   rejectUnknownKeys(options, ['range', 'second', 'signed', 'steps', 'signal'], 'computeArea');
   checkAborted(options.signal, 'computeArea');
-  const [a, b] = validateRange(options.range, 'computeArea');
   const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeArea', 'steps'))) : 400;
   enforceLimit(steps, MAX_STEPS, 'computeArea', 'steps');
   const signed = options.signed ?? false;
-  const f = toScalarFn(target, 'computeArea');
-  const g = options.second !== undefined ? toScalarFn(options.second, 'computeArea') : null;
+
+  if (typeof target === 'object' && target !== null && 'kind' in target && target.kind === 'polar') {
+    const polar = target as PolarEntity;
+    const [a, b] = options.range ? validateRange(options.range, 'computeArea') : polar.thetaRange;
+    const secondPolar =
+      options.second !== undefined &&
+      typeof options.second === 'object' &&
+      options.second !== null &&
+      'kind' in options.second &&
+      options.second.kind === 'polar'
+        ? (options.second as PolarEntity)
+        : null;
+    const area = simpsonComposite(
+      (th) => {
+        const r1 = polar.evaluateRadius(th);
+        if (!secondPolar) return 0.5 * r1 * r1;
+        const r2 = secondPolar.evaluateRadius(th);
+        const diff = 0.5 * (r1 * r1 - r2 * r2);
+        return signed ? diff : Math.abs(diff);
+      },
+      a,
+      b,
+      steps,
+      options.signal,
+      'computeArea',
+    );
+    return deepFreeze({ area, range: [a, b] as const, signed });
+  }
+
+  const [a, b] = validateRange(options.range, 'computeArea');
+  const f = toScalarFn(target as EvaluableTarget, 'computeArea');
+  const g = options.second !== undefined ? toScalarFn(options.second as EvaluableTarget, 'computeArea') : null;
 
   const integrand = (x: number): number => {
     const diff = g ? f(x) - g(x) : f(x);
@@ -706,7 +750,7 @@ export function computeIntegral(target: EvaluableTarget, options: ComputeIntegra
 }
 
 export interface ComputeArcLengthOptions {
-  readonly range: readonly [number, number];
+  readonly range?: readonly [number, number] | undefined;
   readonly steps?: number | undefined;
   readonly signal?: AbortSignalLike | undefined;
 }
@@ -717,18 +761,18 @@ export interface ArcLengthResult {
 }
 
 export function computeArcLength(
-  target: EvaluableTarget | ParametricEntity,
-  options: ComputeArcLengthOptions,
+  target: EvaluableTarget | ParametricEntity | PolarEntity,
+  options: ComputeArcLengthOptions = {},
 ): ArcLengthResult {
   assertPlainObject(options, 'computeArcLength');
   rejectUnknownKeys(options, ['range', 'steps', 'signal'], 'computeArcLength');
   checkAborted(options.signal, 'computeArcLength');
-  const [a, b] = validateRange(options.range, 'computeArcLength');
   const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeArcLength', 'steps'))) : 400;
   enforceLimit(steps, MAX_STEPS, 'computeArcLength', 'steps');
 
   if (typeof target === 'object' && target !== null && 'kind' in target && target.kind === 'parametric') {
     const param = target as ParametricEntity;
+    const [a, b] = options.range ? validateRange(options.range, 'computeArcLength') : param.tRange;
     const fx = (t: number) => param.evaluate(t)[0];
     const fy = (t: number) => param.evaluate(t)[1];
     const length = simpsonComposite(
@@ -742,6 +786,22 @@ export function computeArcLength(
     return deepFreeze({ length, range: [a, b] as const });
   }
 
+  if (typeof target === 'object' && target !== null && 'kind' in target && target.kind === 'polar') {
+    const polar = target as PolarEntity;
+    const [a, b] = options.range ? validateRange(options.range, 'computeArcLength') : polar.thetaRange;
+    const rFn = (th: number) => polar.evaluateRadius(th);
+    const length = simpsonComposite(
+      (th) => Math.hypot(rFn(th), deriv1(rFn, th)),
+      a,
+      b,
+      steps,
+      options.signal,
+      'computeArcLength',
+    );
+    return deepFreeze({ length, range: [a, b] as const });
+  }
+
+  const [a, b] = validateRange(options.range, 'computeArcLength');
   const fn = toScalarFn(target as EvaluableTarget, 'computeArcLength');
   const length = simpsonComposite(
     (x) => Math.hypot(1, deriv1(fn, x)),
@@ -946,69 +1006,13 @@ export function computeConcavity(target: EvaluableTarget, options: ComputeConcav
   });
 }
 
-export interface ConicAnalysisResult {
-  readonly conicType: string;
-  readonly discriminant: number;
-  readonly center: Point2D;
-  readonly eccentricity: number | null;
-  readonly foci: readonly Point2D[];
-  readonly vertices: readonly Point2D[];
-}
+export type ConicAnalysisResult = FullConicAnalysisResult;
 
-export function computeConic(conic: ConicEntity): ConicAnalysisResult {
-  if (!conic || conic.kind !== 'conic') {
-    throw new FastCalcError(FASTCALC_ERROR_CODES.WRONG_KIND, 'computeConic', 'Expected a ConicEntity.');
-  }
-  const { A, B, C } = conic.coeffs;
-  const discriminant = B * B - 4 * A * C;
-  const center: Point2D = conic.center ?? [0, 0];
-  const [cx, cy] = center;
-
-  let eccentricity: number | null = null;
-  const foci: Point2D[] = [];
-  const vertices: Point2D[] = [];
-
-  if (conic.conicType === 'circle') {
-    const r = conic.radius ?? 1;
-    eccentricity = 0;
-    foci.push([cx, cy]);
-    vertices.push([cx + r, cy], [cx - r, cy], [cx, cy + r], [cx, cy - r]);
-  } else if (conic.conicType === 'ellipse') {
-    const a = conic.a ?? 2;
-    const b = conic.b ?? 1;
-    const major = Math.max(a, b);
-    const minor = Math.min(a, b);
-    const c = Math.sqrt(Math.max(0, major * major - minor * minor));
-    eccentricity = c / major;
-    if (a >= b) {
-      foci.push([cx - c, cy], [cx + c, cy]);
-      vertices.push([cx - a, cy], [cx + a, cy], [cx, cy - b], [cx, cy + b]);
-    } else {
-      foci.push([cx, cy - c], [cx, cy + c]);
-      vertices.push([cx, cy - b], [cx, cy + b], [cx - a, cy], [cx + a, cy]);
-    }
-  } else if (conic.conicType === 'hyperbola') {
-    const a = conic.a ?? 1;
-    const b = conic.b ?? 1;
-    const c = Math.hypot(a, b);
-    eccentricity = c / a;
-    foci.push([cx - c, cy], [cx + c, cy]);
-    vertices.push([cx - a, cy], [cx + a, cy]);
-  } else if (conic.conicType === 'parabola') {
-    const p = conic.p ?? 1;
-    eccentricity = 1;
-    foci.push([cx, cy + p]);
-    vertices.push([cx, cy]);
-  }
-
-  return deepFreeze({
-    conicType: conic.conicType,
-    discriminant,
-    center,
-    eccentricity,
-    foci,
-    vertices,
-  });
+export function computeConic(
+  conic: ConicEntity,
+  options: ComputeConicOptions = {},
+): ConicAnalysisResult {
+  return analyzeConicFull(conic, options);
 }
 
 export interface ComputeCurveIntersectionsOptions {
@@ -1039,15 +1043,18 @@ export function computeCurveIntersections(
 export interface ComputeCurvePathOptions {
   readonly range?: readonly [number, number] | undefined;
   readonly samples?: number | undefined;
+  readonly bounds?: Bounds | undefined;
+  readonly resolution?: number | undefined;
+  readonly level?: number | undefined;
   readonly signal?: AbortSignalLike | undefined;
 }
 
 export function computeCurvePath(
-  target: EvaluableTarget | ParametricEntity | PolarEntity | SplineEntity,
+  target: EvaluableTarget | ParametricEntity | PolarEntity | SplineEntity | ImplicitEntity | ConicEntity,
   options: ComputeCurvePathOptions = {},
 ): readonly Point2D[] {
   assertPlainObject(options, 'computeCurvePath');
-  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeCurvePath');
+  rejectUnknownKeys(options, ['range', 'samples', 'bounds', 'resolution', 'level', 'signal'], 'computeCurvePath');
   checkAborted(options.signal, 'computeCurvePath');
   const samples = options.samples !== undefined ? Math.max(2, Math.round(validateFinite(options.samples, 'computeCurvePath', 'samples'))) : 120;
   enforceLimit(samples, MAX_STEPS, 'computeCurvePath', 'samples');
@@ -1083,6 +1090,29 @@ export function computeCurvePath(
         pts.push(sp.evaluate(i / samples));
       }
       return deepFreeze(pts);
+    }
+    if (target.kind === 'implicit') {
+      const imp = target as ImplicitEntity;
+      const resolution =
+        options.resolution !== undefined
+          ? Math.max(8, Math.round(validateFinite(options.resolution, 'computeCurvePath', 'resolution')))
+          : Math.min(120, Math.max(24, Math.round(samples * 0.5)));
+      const level = options.level !== undefined ? validateFinite(options.level, 'computeCurvePath', 'level') : 0;
+      const ms = extractMarchingSquares(
+        (x, y) => imp.evaluate(x, y),
+        options.bounds ?? imp.bounds,
+        resolution,
+        level,
+        options.signal,
+        'computeCurvePath',
+      );
+      return deepFreeze(ms.contours.flat());
+    }
+    if (target.kind === 'conic') {
+      return sampleConicCurvePath(target as ConicEntity, {
+        bounds: options.bounds,
+        samples,
+      });
     }
   }
 
@@ -1733,11 +1763,17 @@ export interface ComputeTangentsOptions {
   readonly at: number;
 }
 
-export function computeTangents(target: EvaluableTarget, options: ComputeTangentsOptions): LineEquationResult {
+export function computeTangents(
+  target: EvaluableTarget | PolarEntity,
+  options: ComputeTangentsOptions,
+): LineEquationResult {
   assertPlainObject(options, 'computeTangents');
   rejectUnknownKeys(options, ['at'], 'computeTangents');
   const x0 = validateFinite(options.at, 'computeTangents', 'at');
-  const fn = toScalarFn(target, 'computeTangents');
+  if (typeof target === 'object' && target !== null && 'kind' in target && target.kind === 'polar') {
+    return polarTangentAtLineEquation(target as PolarEntity, x0, 'computeTangents');
+  }
+  const fn = toScalarFn(target as EvaluableTarget, 'computeTangents');
   const y0 = fn(x0);
   if (!Number.isFinite(y0)) {
     throw new FastCalcError(
@@ -2235,3 +2271,8 @@ export {
   computeCrossSectionVolume,
   solveIntegralEquation,
 } from './integral-analysis.js';
+
+export {
+  computePolarAnalysis,
+  computeImplicitAnalysis,
+} from './geometry-analysis.js';

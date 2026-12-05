@@ -59,6 +59,14 @@ export {
   computeProgression,
 } from './compute/sequences.js';
 export {
+  computeComplex,
+  computeComplexLocus,
+} from './compute/complex.js';
+export {
+  computeContinuousDistribution,
+  welfordStats,
+} from './compute/probability.js';
+export {
   encodeJson,
   decodeJson,
   exportTable,

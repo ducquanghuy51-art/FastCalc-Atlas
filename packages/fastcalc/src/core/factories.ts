@@ -148,6 +148,8 @@ export interface ConicEntity extends BaseEntity<'conic'> {
   readonly b?: number | undefined;
   readonly radius?: number | undefined;
   readonly p?: number | undefined;
+  readonly rotation?: number | undefined;
+  readonly orientation?: 'vertical' | 'horizontal' | undefined;
   readonly evaluate: (x: number, y: number) => number;
 }
 
@@ -425,6 +427,8 @@ export interface CreateConicSpec {
   readonly a?: number | undefined;
   readonly b?: number | undefined;
   readonly p?: number | undefined;
+  readonly rotation?: number | undefined;
+  readonly orientation?: 'vertical' | 'horizontal' | undefined;
   readonly coeffs?: Readonly<{ A?: number; B?: number; C?: number; D?: number; E?: number; F?: number }> | undefined;
 }
 
@@ -443,7 +447,7 @@ export function createConic(
   rejectUnknownKeys(options, ['id', 'context', 'meta'], 'createConic');
   rejectUnknownKeys(
     spec,
-    ['type', 'center', 'radius', 'a', 'b', 'p', 'coeffs'],
+    ['type', 'center', 'radius', 'a', 'b', 'p', 'rotation', 'orientation', 'coeffs'],
     'createConic',
   );
   const id = options.id !== undefined ? validateId(options.id, 'createConic') : nextAutoId('conic');
@@ -452,6 +456,15 @@ export function createConic(
   const conicType: ConicType = spec.type ?? (spec.coeffs ? 'general' : spec.radius !== undefined ? 'circle' : 'ellipse');
   const cx = spec.center ? validateFinite(spec.center[0], 'createConic', 'center[0]') : 0;
   const cy = spec.center ? validateFinite(spec.center[1], 'createConic', 'center[1]') : 0;
+  const rotation = spec.rotation !== undefined ? validateFinite(spec.rotation, 'createConic', 'rotation') : 0;
+  const orientation = spec.orientation ?? 'vertical';
+  if (orientation !== 'vertical' && orientation !== 'horizontal') {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.INVALID_OPTION,
+      'createConic',
+      `Conic orientation must be "vertical" or "horizontal".`,
+    );
+  }
 
   let A = 0;
   let B = 0;
@@ -467,48 +480,67 @@ export function createConic(
     D = spec.coeffs.D !== undefined ? validateFinite(spec.coeffs.D, 'createConic', 'coeffs.D') : 0;
     E = spec.coeffs.E !== undefined ? validateFinite(spec.coeffs.E, 'createConic', 'coeffs.E') : 0;
     F = spec.coeffs.F !== undefined ? validateFinite(spec.coeffs.F, 'createConic', 'coeffs.F') : 0;
-  } else if (conicType === 'circle') {
-    const r = validateFinite(spec.radius ?? 1, 'createConic', 'radius');
-    if (r <= 0) {
-      throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'createConic', 'Circle radius must be > 0.');
+  } else {
+    let A0 = 0;
+    let C0 = 0;
+    let D0 = 0;
+    let E0 = 0;
+    let F0 = 0;
+
+    if (conicType === 'circle') {
+      const r = validateFinite(spec.radius ?? 1, 'createConic', 'radius');
+      if (r <= 0) {
+        throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'createConic', 'Circle radius must be > 0.');
+      }
+      A0 = 1;
+      C0 = 1;
+      F0 = -(r * r);
+    } else if (conicType === 'ellipse') {
+      const a = validateFinite(spec.a ?? 2, 'createConic', 'a');
+      const b = validateFinite(spec.b ?? 1, 'createConic', 'b');
+      if (a <= 0 || b <= 0) {
+        throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'createConic', 'Ellipse semi-axes a, b must be > 0.');
+      }
+      A0 = 1 / (a * a);
+      C0 = 1 / (b * b);
+      F0 = -1;
+    } else if (conicType === 'hyperbola') {
+      const a = validateFinite(spec.a ?? 1, 'createConic', 'a');
+      const b = validateFinite(spec.b ?? 1, 'createConic', 'b');
+      if (a <= 0 || b <= 0) {
+        throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'createConic', 'Hyperbola semi-axes a, b must be > 0.');
+      }
+      A0 = 1 / (a * a);
+      C0 = -1 / (b * b);
+      F0 = -1;
+    } else if (conicType === 'parabola') {
+      const p = validateFinite(spec.p ?? 1, 'createConic', 'p');
+      if (p === 0) {
+        throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'createConic', 'Parabola parameter p must be non-zero.');
+      }
+      if (orientation === 'horizontal') {
+        // (v)^2 = 4pu => v^2 - 4pu = 0
+        C0 = 1;
+        D0 = -4 * p;
+      } else {
+        // (u)^2 = 4pv => u^2 - 4pv = 0
+        A0 = 1;
+        E0 = -4 * p;
+      }
     }
-    A = 1;
-    C = 1;
-    D = -2 * cx;
-    E = -2 * cy;
-    F = cx * cx + cy * cy - r * r;
-  } else if (conicType === 'ellipse') {
-    const a = validateFinite(spec.a ?? 2, 'createConic', 'a');
-    const b = validateFinite(spec.b ?? 1, 'createConic', 'b');
-    if (a <= 0 || b <= 0) {
-      throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'createConic', 'Ellipse semi-axes a, b must be > 0.');
-    }
-    A = 1 / (a * a);
-    C = 1 / (b * b);
-    D = -2 * cx * A;
-    E = -2 * cy * C;
-    F = cx * cx * A + cy * cy * C - 1;
-  } else if (conicType === 'hyperbola') {
-    const a = validateFinite(spec.a ?? 1, 'createConic', 'a');
-    const b = validateFinite(spec.b ?? 1, 'createConic', 'b');
-    if (a <= 0 || b <= 0) {
-      throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'createConic', 'Hyperbola semi-axes a, b must be > 0.');
-    }
-    A = 1 / (a * a);
-    C = -1 / (b * b);
-    D = -2 * cx * A;
-    E = -2 * cy * C;
-    F = cx * cx * A + cy * cy * C - 1;
-  } else if (conicType === 'parabola') {
-    const p = validateFinite(spec.p ?? 1, 'createConic', 'p');
-    if (p === 0) {
-      throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'createConic', 'Parabola parameter p must be non-zero.');
-    }
-    // (x - cx)^2 = 4p(y - cy) => x^2 - 2*cx*x - 4p*y + cx^2 + 4p*cy = 0
-    A = 1;
-    D = -2 * cx;
-    E = -4 * p;
-    F = cx * cx + 4 * p * cy;
+
+    const cosT = Math.cos(rotation);
+    const sinT = Math.sin(rotation);
+    A = A0 * cosT * cosT + C0 * sinT * sinT;
+    B = 2 * (A0 - C0) * cosT * sinT;
+    C = A0 * sinT * sinT + C0 * cosT * cosT;
+    if (Math.abs(B) < 1e-14) B = 0;
+
+    const dLoc = D0 * cosT - E0 * sinT;
+    const eLoc = D0 * sinT + E0 * cosT;
+    D = -2 * A * cx - B * cy + dLoc;
+    E = -B * cx - 2 * C * cy + eLoc;
+    F = A * cx * cx + B * cx * cy + C * cy * cy - dLoc * cx - eLoc * cy + F0;
   }
 
   const entity: ConicEntity = {
@@ -516,11 +548,13 @@ export function createConic(
     id,
     conicType,
     coeffs: { A, B, C, D, E, F },
-    center: [cx, cy],
+    center: spec.coeffs ? undefined : [cx, cy],
     a: spec.a,
     b: spec.b,
     radius: spec.radius,
     p: spec.p,
+    rotation: spec.rotation,
+    orientation: spec.orientation,
     evaluate: (x, y) => A * x * x + B * x * y + C * y * y + D * x + E * y + F,
     meta: options.meta,
   };

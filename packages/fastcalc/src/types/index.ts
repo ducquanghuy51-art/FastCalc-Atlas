@@ -1880,3 +1880,281 @@ export interface ExpLogInequalityResult {
   readonly latex: string;
   readonly contains: (x: number) => boolean;
 }
+
+// ============================================================================
+// Wave 16: Complex Numbers, Plane Analytic Geometry & Continuous Probability
+// ============================================================================
+
+export type ComplexInput =
+  | number
+  | string
+  | readonly [NumberInput, NumberInput]
+  | Readonly<{
+      readonly re?: NumberInput | undefined;
+      readonly im?: NumberInput | undefined;
+      readonly r?: number | undefined;
+      readonly theta?: number | undefined;
+    }>;
+
+export interface ComplexNumberResult {
+  readonly kind: 'complex-number';
+  readonly re: number;
+  readonly im: number;
+  readonly exactRe: ExactScalar | null;
+  readonly exactIm: ExactScalar | null;
+  readonly modulus: number;
+  readonly exactModulus: ExactScalar | null;
+  readonly argument: number;
+  readonly argumentDeg: number;
+  readonly conjugate: Readonly<{
+    readonly re: number;
+    readonly im: number;
+    readonly cartesian: string;
+    readonly latex: string;
+  }>;
+  readonly polarForm: Readonly<{
+    readonly r: number;
+    readonly theta: number;
+    readonly cartesian: string;
+    readonly latex: string;
+  }>;
+  readonly cartesian: string;
+  readonly latex: string;
+  readonly isReal: boolean;
+  readonly isPureImaginary: boolean;
+  readonly isZero: boolean;
+}
+
+export type ComplexOperationKind =
+  | 'evaluate'
+  | 'add'
+  | 'sub'
+  | 'mul'
+  | 'div'
+  | 'pow'
+  | 'roots'
+  | 'solve';
+
+export interface ComputeComplexOptions {
+  readonly op?: ComplexOperationKind | undefined;
+  readonly other?: ComplexInput | undefined;
+  readonly power?: number | undefined;
+  readonly rootOrder?: number | undefined;
+  readonly at?: ComplexInput | undefined;
+  readonly variable?: string | undefined;
+  readonly equation?: string | undefined;
+  readonly vars?: Readonly<Record<string, ComplexInput>> | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ComplexAnalysisResult {
+  readonly kind: 'complex-analysis';
+  readonly operation: ComplexOperationKind;
+  readonly value: ComplexNumberResult;
+  readonly roots: readonly ComplexNumberResult[];
+  readonly solutions: readonly ComplexNumberResult[];
+  readonly polynomialCoeffs: readonly ComplexNumberResult[];
+  readonly discriminant: ComplexNumberResult | null;
+  readonly vieta: Readonly<{
+    readonly sum: ComplexNumberResult;
+    readonly product: ComplexNumberResult;
+  }> | null;
+}
+
+export type ComplexLocusType = 'circle' | 'line' | 'ellipse' | 'point' | 'empty';
+
+export type ComplexLocusExtremumSpec =
+  | string
+  | Readonly<{
+      readonly target: string;
+      readonly kind?: 'min' | 'max' | 'both' | undefined;
+    }>;
+
+export interface ComputeComplexLocusOptions {
+  readonly extremum?: ComplexLocusExtremumSpec | undefined;
+  readonly kind?: 'min' | 'max' | 'both' | undefined;
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ComplexLocusExtremumItem {
+  readonly value: number;
+  readonly exact: ExactScalar | null;
+  readonly z: ComplexNumberResult;
+  readonly point: Point2D;
+}
+
+export interface ComplexLocusResult {
+  readonly kind: 'complex-locus';
+  readonly locusType: ComplexLocusType;
+  readonly equation: string;
+  readonly latex: string;
+  readonly center: ComplexNumberResult | null;
+  readonly radius: number | null;
+  readonly exactRadius: ExactScalar | null;
+  readonly line: Readonly<{
+    readonly a: number;
+    readonly b: number;
+    readonly c: number;
+    readonly equation: string;
+    readonly latex: string;
+  }> | null;
+  readonly ellipse: Readonly<{
+    readonly foci: readonly [ComplexNumberResult, ComplexNumberResult];
+    readonly majorRadius: number;
+    readonly minorRadius: number;
+    readonly focalHalfDistance: number;
+    readonly eccentricity: number;
+  }> | null;
+  readonly extremumTarget: string | null;
+  readonly min: ComplexLocusExtremumItem | null;
+  readonly max: ComplexLocusExtremumItem | null;
+}
+
+export interface ConicLineEquation {
+  readonly a: number;
+  readonly b: number;
+  readonly c: number;
+  readonly slope: number | null;
+  readonly intercept: number | null;
+  readonly isVertical: boolean;
+  readonly isHorizontal: boolean;
+  readonly equation: string;
+  readonly latex: string;
+}
+
+export interface ComputeConicOptions {
+  readonly tangentAt?: Point2D | undefined;
+  readonly tangentSlope?: number | undefined;
+  readonly tangentThrough?: Point2D | undefined;
+  readonly bounds?: Bounds | undefined;
+  readonly samples?: number | undefined;
+}
+
+export interface PolarTangentInfo {
+  readonly theta: number;
+  readonly r: number;
+  readonly drDtheta: number;
+  readonly point: Point2D;
+  readonly dxDtheta: number;
+  readonly dyDtheta: number;
+  readonly slope: number | null;
+  readonly isVertical: boolean;
+  readonly isHorizontal: boolean;
+  readonly line: ConicLineEquation;
+}
+
+export interface ComputePolarAnalysisOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly at?: number | undefined;
+  readonly steps?: number | undefined;
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface PolarAnalysisResult {
+  readonly kind: 'polar-analysis';
+  readonly thetaRange: readonly [number, number];
+  readonly arcLength: number;
+  readonly sectorArea: number;
+  readonly rMin: number;
+  readonly rMax: number;
+  readonly poleAngles: readonly number[];
+  readonly symmetry: Readonly<{
+    readonly xAxis: boolean;
+    readonly yAxis: boolean;
+    readonly origin: boolean;
+  }>;
+  readonly bounds: Bounds;
+  readonly tangent: PolarTangentInfo | null;
+  readonly horizontalTangents: readonly PolarTangentInfo[];
+  readonly verticalTangents: readonly PolarTangentInfo[];
+}
+
+export interface ComputeImplicitAnalysisOptions {
+  readonly bounds?: Bounds | undefined;
+  readonly resolution?: number | undefined;
+  readonly at?: Point2D | undefined;
+  readonly level?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ImplicitTangentInfo {
+  readonly point: Point2D;
+  readonly value: number;
+  readonly fx: number;
+  readonly fy: number;
+  readonly gradient: Point2D;
+  readonly isSingular: boolean;
+  readonly isVerticalTangent: boolean;
+  readonly isHorizontalTangent: boolean;
+  readonly tangentLine: ConicLineEquation | null;
+  readonly normalLine: ConicLineEquation | null;
+}
+
+export interface ImplicitAnalysisResult {
+  readonly kind: 'implicit-analysis';
+  readonly level: number;
+  readonly bounds: Bounds;
+  readonly resolution: number;
+  readonly segments: readonly (readonly [Point2D, Point2D])[];
+  readonly contours: readonly (readonly Point2D[])[];
+  readonly totalArcLength: number;
+  readonly pointsCount: number;
+  readonly tangent: ImplicitTangentInfo | null;
+}
+
+export type ContinuousDistributionFamily = 'custom' | 'uniform' | 'exponential' | 'normal';
+
+export interface ContinuousDistributionFamilySpec {
+  readonly family?: ContinuousDistributionFamily | undefined;
+  readonly pdf?: unknown;
+  readonly range?: readonly [number, number] | undefined;
+  readonly a?: number | undefined;
+  readonly b?: number | undefined;
+  readonly lambda?: number | undefined;
+  readonly mean?: number | undefined;
+  readonly stdDev?: number | undefined;
+}
+
+export interface ComputeContinuousDistributionOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly normalize?: boolean | undefined;
+  readonly interval?: readonly [number, number] | undefined;
+  readonly at?: number | undefined;
+  readonly quantile?: number | undefined;
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ContinuousDistributionResult {
+  readonly kind: 'continuous-distribution';
+  readonly family: ContinuousDistributionFamily;
+  readonly support: readonly [number, number];
+  readonly rawIntegral: number;
+  readonly normalizationFactor: number;
+  readonly isNormalized: boolean;
+  readonly mean: number;
+  readonly secondMoment: number;
+  readonly variance: number;
+  readonly stdDev: number;
+  readonly median: number;
+  readonly mode: number;
+  readonly skewness: number;
+  readonly pdf: (x: number) => number;
+  readonly cdf: (x: number) => number;
+  readonly probability: (c: number, d: number) => number;
+  readonly quantile: (p: number) => number;
+  readonly intervalProbability: number | null;
+  readonly cdfAt: number | null;
+  readonly quantileValue: number | null;
+}
+
+export interface WelfordStatsResult {
+  readonly n: number;
+  readonly mean: number;
+  readonly m2: number;
+  readonly varPop: number;
+  readonly varSample: number;
+}
+
