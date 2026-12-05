@@ -1,0 +1,1847 @@
+import {
+  createFunction,
+  type ConicEntity,
+  type FunctionEntity,
+  type ParametricEntity,
+  type PiecewiseEntity,
+  type PolarEntity,
+  type ScalarFn,
+  type SplineEntity,
+} from '../core/factories.js';
+import { FastCalcError, FASTCALC_ERROR_CODES } from '../errors/index.js';
+import { kahanSum } from '../internal/math/index.js';
+import { compileExpression } from '../internal/parser/index.js';
+import { deepFreeze } from '../internal/utils/freeze.js';
+import {
+  assertPlainObject,
+  checkAborted,
+  enforceLimit,
+  rejectUnknownKeys,
+  validateFinite,
+  validateRange,
+} from '../internal/validation/index.js';
+import type { AbortSignalLike, Point2D } from '../types/index.js';
+
+export type EvaluableTarget = string | ScalarFn | FunctionEntity | PiecewiseEntity;
+
+const MAX_STEPS = 100_000;
+
+function toScalarFn(target: EvaluableTarget, operation: string): ScalarFn {
+  if (typeof target === 'function') return target;
+  if (typeof target === 'string') {
+    const compiled = compileExpression(target);
+    return (x, params) => compiled(params ? { ...params, x } : { x });
+  }
+  if (target && typeof target === 'object' && 'evaluate' in target && typeof target.evaluate === 'function') {
+    return target.evaluate as ScalarFn;
+  }
+  throw new FastCalcError(
+    FASTCALC_ERROR_CODES.INVALID_INPUT,
+    operation,
+    'Expected a math expression string, callback, FunctionEntity, or PiecewiseEntity.',
+  );
+}
+
+function deriv1(fn: (x: number) => number, x: number, h = 1e-5): number {
+  const f1 = fn(x + h);
+  const f2 = fn(x - h);
+  const f3 = fn(x + 2 * h);
+  const f4 = fn(x - 2 * h);
+  // 4th-order central difference: (-f(x+2h) + 8f(x+h) - 8f(x-h) + f(x-2h)) / (12h)
+  if (Number.isFinite(f3) && Number.isFinite(f4) && Number.isFinite(f1) && Number.isFinite(f2)) {
+    return (-f3 + 8 * f1 - 8 * f2 + f4) / (12 * h);
+  }
+  return (f1 - f2) / (2 * h);
+}
+
+function deriv2(fn: (x: number) => number, x: number, h = 1e-4): number {
+  const f0 = fn(x);
+  const fp = fn(x + h);
+  const fm = fn(x - h);
+  return (fp - 2 * f0 + fm) / (h * h);
+}
+
+function simpsonComposite(
+  fn: (x: number) => number,
+  a: number,
+  b: number,
+  steps: number,
+  signal?: AbortSignalLike,
+  operation = 'computeIntegral',
+): number {
+  if (a === b) return 0;
+  const sign = a > b ? -1 : 1;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const n = steps % 2 === 0 ? steps : steps + 1;
+  const h = (hi - lo) / n;
+  const terms: number[] = [fn(lo), fn(hi)];
+  for (let i = 1; i < n; i += 1) {
+    if (i % 500 === 0) checkAborted(signal, operation);
+    const x = lo + i * h;
+    const y = fn(x);
+    if (!Number.isFinite(y)) {
+      throw new FastCalcError(
+        FASTCALC_ERROR_CODES.COMPUTATION_FAILED,
+        operation,
+        `Integrand is non-finite at x = ${x}.`,
+        { x, y },
+      );
+    }
+    terms.push((i % 2 === 0 ? 2 : 4) * y);
+  }
+  return sign * (kahanSum(terms) * h) / 3;
+}
+
+function bisectRoot(
+  fn: (x: number) => number,
+  a: number,
+  b: number,
+  tol = 1e-10,
+  maxIter = 80,
+): number | null {
+  let lo = a;
+  let hi = b;
+  let flo = fn(lo);
+  let fhi = fn(hi);
+  if (!Number.isFinite(flo) || !Number.isFinite(fhi)) return null;
+  if (Math.abs(flo) <= tol) return lo;
+  if (Math.abs(fhi) <= tol) return hi;
+  if (flo * fhi > 0) return null;
+
+  for (let i = 0; i < maxIter; i += 1) {
+    const mid = 0.5 * (lo + hi);
+    const fmid = fn(mid);
+    if (!Number.isFinite(fmid)) return null;
+    if (Math.abs(fmid) <= tol || Math.abs(hi - lo) * 0.5 <= tol) {
+      return mid;
+    }
+    if (flo * fmid <= 0) {
+      hi = mid;
+      fhi = fmid;
+    } else {
+      lo = mid;
+      flo = fmid;
+    }
+  }
+  return 0.5 * (lo + hi);
+}
+
+function findRootsInRange(
+  fn: (x: number) => number,
+  min: number,
+  max: number,
+  samples = 400,
+  tol = 1e-9,
+  signal?: AbortSignalLike,
+  operation = 'findRoots',
+): number[] {
+  const roots: number[] = [];
+  const step = (max - min) / samples;
+  let prevX = min;
+  let prevY = fn(prevX);
+
+  const pushUnique = (r: number) => {
+    const clean = Math.abs(r) < 1e-12 ? 0 : r;
+    if (roots.every((existing) => Math.abs(existing - clean) > 1e-6)) {
+      roots.push(clean);
+    }
+  };
+
+  if (Number.isFinite(prevY) && Math.abs(prevY) <= tol) {
+    pushUnique(prevX);
+  }
+
+  for (let i = 1; i <= samples; i += 1) {
+    if (i % 200 === 0) checkAborted(signal, operation);
+    const x = i === samples ? max : min + i * step;
+    const y = fn(x);
+    if (Number.isFinite(prevY) && Number.isFinite(y)) {
+      if (Math.abs(y) <= tol) {
+        pushUnique(x);
+      } else if (prevY * y < 0) {
+        const root = bisectRoot(fn, prevX, x, tol);
+        if (root !== null) pushUnique(root);
+      }
+    }
+    prevX = x;
+    prevY = y;
+  }
+  return roots.sort((a, b) => a - b);
+}
+
+// ============================================================================
+// 3a: Core Compute Functions (7)
+// ============================================================================
+
+export interface ComputeAreaOptions {
+  readonly range: readonly [number, number];
+  readonly second?: EvaluableTarget | undefined;
+  readonly signed?: boolean | undefined;
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface AreaResult {
+  readonly area: number;
+  readonly range: readonly [number, number];
+  readonly signed: boolean;
+}
+
+export function computeArea(target: EvaluableTarget, options: ComputeAreaOptions): AreaResult {
+  assertPlainObject(options, 'computeArea');
+  rejectUnknownKeys(options, ['range', 'second', 'signed', 'steps', 'signal'], 'computeArea');
+  checkAborted(options.signal, 'computeArea');
+  const [a, b] = validateRange(options.range, 'computeArea');
+  const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeArea', 'steps'))) : 400;
+  enforceLimit(steps, MAX_STEPS, 'computeArea', 'steps');
+  const signed = options.signed ?? false;
+  const f = toScalarFn(target, 'computeArea');
+  const g = options.second !== undefined ? toScalarFn(options.second, 'computeArea') : null;
+
+  const integrand = (x: number): number => {
+    const diff = g ? f(x) - g(x) : f(x);
+    return signed ? diff : Math.abs(diff);
+  };
+
+  const area = simpsonComposite(integrand, a, b, steps, options.signal, 'computeArea');
+  return deepFreeze({ area, range: [a, b] as const, signed });
+}
+
+export interface ComputeDomainOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface DomainResult {
+  readonly intervals: readonly (readonly [number, number])[];
+  readonly excludedPoints: readonly number[];
+  readonly isAllRealInRange: boolean;
+}
+
+export function computeDomain(target: EvaluableTarget, options: ComputeDomainOptions = {}): DomainResult {
+  assertPlainObject(options, 'computeDomain');
+  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeDomain');
+  checkAborted(options.signal, 'computeDomain');
+  const [min, max] = options.range ? validateRange(options.range, 'computeDomain') : ([-10, 10] as const);
+  const samples = options.samples !== undefined ? Math.max(20, Math.round(validateFinite(options.samples, 'computeDomain', 'samples'))) : 400;
+  enforceLimit(samples, MAX_STEPS, 'computeDomain', 'samples');
+  const fn = toScalarFn(target, 'computeDomain');
+
+  const intervals: [number, number][] = [];
+  const excludedPoints: number[] = [];
+  const step = (max - min) / samples;
+  let start: number | null = null;
+  let prevX = min;
+
+  for (let i = 0; i <= samples; i += 1) {
+    if (i % 200 === 0) checkAborted(options.signal, 'computeDomain');
+    const x = i === samples ? max : min + i * step;
+    const y = fn(x);
+    const valid = Number.isFinite(y);
+    if (valid) {
+      if (start === null) start = x;
+      prevX = x;
+    } else {
+      excludedPoints.push(Number(x.toFixed(6)));
+      if (start !== null) {
+        intervals.push([start, prevX]);
+        start = null;
+      }
+    }
+  }
+  if (start !== null) {
+    intervals.push([start, max]);
+  }
+
+  return deepFreeze({
+    intervals,
+    excludedPoints,
+    isAllRealInRange: excludedPoints.length === 0,
+  });
+}
+
+export interface ComputeLimitOptions {
+  readonly at: number;
+  readonly direction?: 'both' | 'left' | 'right' | undefined;
+  readonly tolerance?: number | undefined;
+}
+
+export interface LimitResult {
+  readonly exists: boolean;
+  readonly value: number | null;
+  readonly left: number | null;
+  readonly right: number | null;
+  readonly at: number;
+  readonly direction: 'both' | 'left' | 'right';
+}
+
+function oneSidedLimit(fn: ScalarFn, at: number, dir: 'left' | 'right', tol: number): number | null {
+  if (at === Infinity || at === -Infinity) {
+    const sign = at === Infinity ? 1 : -1;
+    const xs = [1e2, 1e3, 1e4, 1e5, 1e6];
+    const ys = xs.map((v) => fn(sign * v));
+    const last = ys[ys.length - 1];
+    const prev = ys[ys.length - 2];
+    if (last === undefined || prev === undefined) return null;
+    if (!Number.isFinite(last)) return last;
+    if (Math.abs(last - prev) <= Math.max(tol, 1e-4 * Math.abs(last))) return last;
+    return null;
+  }
+
+  const sign = dir === 'right' ? 1 : -1;
+  const hs = [1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7];
+  const vals: number[] = [];
+  for (const h of hs) {
+    const y = fn(at + sign * h);
+    if (Number.isFinite(y)) vals.push(y);
+  }
+  if (vals.length < 3) {
+    // Check divergence to +/-Infinity
+    const y1 = fn(at + sign * 1e-4);
+    const y2 = fn(at + sign * 1e-6);
+    if (Math.abs(y2) > 1e6 && Math.abs(y2) > Math.abs(y1) * 10) {
+      return y2 > 0 ? Infinity : -Infinity;
+    }
+    return null;
+  }
+  const last = vals[vals.length - 1]!;
+  const prev = vals[vals.length - 2]!;
+  if (Math.abs(last - prev) <= Math.max(tol, 1e-4)) {
+    return Math.abs(last) < 1e-12 ? 0 : last;
+  }
+  // Check divergence
+  if (Math.abs(last) > 1e6 && Math.abs(last) > Math.abs(prev) * 5) {
+    return last > 0 ? Infinity : -Infinity;
+  }
+  return null;
+}
+
+export function computeLimit(target: EvaluableTarget, options: ComputeLimitOptions): LimitResult {
+  assertPlainObject(options, 'computeLimit');
+  rejectUnknownKeys(options, ['at', 'direction', 'tolerance'], 'computeLimit');
+  if (typeof options.at !== 'number' || Number.isNaN(options.at)) {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'computeLimit', 'Field "at" must be a number or ±Infinity.');
+  }
+  const direction = options.direction ?? 'both';
+  if (direction !== 'both' && direction !== 'left' && direction !== 'right') {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_OPTION, 'computeLimit', `Invalid direction "${String(direction)}".`);
+  }
+  const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeLimit', 'tolerance') : 1e-6;
+  const fn = toScalarFn(target, 'computeLimit');
+
+  if (options.at === Infinity || options.at === -Infinity) {
+    const val = oneSidedLimit(fn, options.at, 'right', tol);
+    return deepFreeze({
+      exists: val !== null && Number.isFinite(val),
+      value: val,
+      left: val,
+      right: val,
+      at: options.at,
+      direction,
+    });
+  }
+
+  const left = direction === 'right' ? null : oneSidedLimit(fn, options.at, 'left', tol);
+  const right = direction === 'left' ? null : oneSidedLimit(fn, options.at, 'right', tol);
+
+  let value: number | null = null;
+  let exists = false;
+  if (direction === 'left') {
+    value = left;
+    exists = left !== null;
+  } else if (direction === 'right') {
+    value = right;
+    exists = right !== null;
+  } else if (left !== null && right !== null) {
+    if (left === right || (Number.isFinite(left) && Number.isFinite(right) && Math.abs(left - right) <= Math.max(tol, 1e-4))) {
+      value = Number.isFinite(left) ? (left + right) / 2 : left;
+      if (Number.isFinite(value) && Math.abs(value) < 1e-12) value = 0;
+      exists = true;
+    }
+  }
+
+  return deepFreeze({ exists, value, left, right, at: options.at, direction });
+}
+
+export interface LineSpec {
+  readonly slope: number;
+  readonly intercept: number;
+}
+
+export interface ComputeLineRelationOptions {
+  readonly line: LineSpec;
+  readonly range?: readonly [number, number] | undefined;
+  readonly otherLine?: LineSpec | undefined;
+}
+
+export interface LineRelationResult {
+  readonly relation: 'parallel' | 'perpendicular' | 'coincident' | 'intersecting' | 'tangent' | 'disjoint';
+  readonly intersections: readonly Point2D[];
+  readonly angleDeg?: number | undefined;
+}
+
+export function computeLineRelation(
+  target: EvaluableTarget | LineSpec,
+  options: ComputeLineRelationOptions,
+): LineRelationResult {
+  assertPlainObject(options, 'computeLineRelation');
+  rejectUnknownKeys(options, ['line', 'range', 'otherLine'], 'computeLineRelation');
+  assertPlainObject(options.line, 'computeLineRelation');
+  const m1 = validateFinite(options.line.slope, 'computeLineRelation', 'line.slope');
+  const b1 = validateFinite(options.line.intercept, 'computeLineRelation', 'line.intercept');
+
+  if (options.otherLine || (typeof target === 'object' && target !== null && 'slope' in target && 'intercept' in target)) {
+    const l2 = options.otherLine ?? (target as LineSpec);
+    const m2 = validateFinite(l2.slope, 'computeLineRelation', 'otherLine.slope');
+    const b2 = validateFinite(l2.intercept, 'computeLineRelation', 'otherLine.intercept');
+    if (Math.abs(m1 - m2) < 1e-9) {
+      return deepFreeze({
+        relation: Math.abs(b1 - b2) < 1e-9 ? 'coincident' : 'parallel',
+        intersections: [],
+        angleDeg: 0,
+      });
+    }
+    const x = (b2 - b1) / (m1 - m2);
+    const y = m1 * x + b1;
+    const isPerp = Math.abs(m1 * m2 + 1) < 1e-9;
+    const angleRad = Math.atan(Math.abs((m2 - m1) / (1 + m1 * m2)));
+    return deepFreeze({
+      relation: isPerp ? 'perpendicular' : 'intersecting',
+      intersections: [[x, y] as const],
+      angleDeg: isPerp ? 90 : (angleRad * 180) / Math.PI,
+    });
+  }
+
+  const fn = toScalarFn(target as EvaluableTarget, 'computeLineRelation');
+  const [min, max] = options.range ? validateRange(options.range, 'computeLineRelation') : ([-10, 10] as const);
+  const diffFn = (x: number) => fn(x) - (m1 * x + b1);
+  const xs = findRootsInRange(diffFn, min, max, 400, 1e-7);
+  const intersections: Point2D[] = xs.map((x) => [x, m1 * x + b1] as const);
+
+  if (intersections.length === 0) {
+    return deepFreeze({ relation: 'disjoint', intersections: [] });
+  }
+  const hasTangent = xs.some((x) => Math.abs(deriv1(fn, x) - m1) < 1e-4);
+  return deepFreeze({
+    relation: hasTangent && intersections.length === 1 ? 'tangent' : 'intersecting',
+    intersections,
+  });
+}
+
+export interface ComputeValueTableOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly steps?: number | undefined;
+  readonly xValues?: readonly number[] | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ValueTableRow {
+  readonly x: number;
+  readonly y: number | null;
+}
+
+export interface ValueTableResult {
+  readonly rows: readonly ValueTableRow[];
+}
+
+export function computeValueTable(target: EvaluableTarget, options: ComputeValueTableOptions = {}): ValueTableResult {
+  assertPlainObject(options, 'computeValueTable');
+  rejectUnknownKeys(options, ['range', 'steps', 'xValues', 'signal'], 'computeValueTable');
+  checkAborted(options.signal, 'computeValueTable');
+  const fn = toScalarFn(target, 'computeValueTable');
+
+  const xs: number[] = [];
+  if (options.xValues) {
+    if (!Array.isArray(options.xValues)) {
+      throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'computeValueTable', 'xValues must be an array.');
+    }
+    enforceLimit(options.xValues.length, MAX_STEPS, 'computeValueTable', 'xValues.length');
+    for (let i = 0; i < options.xValues.length; i += 1) {
+      xs.push(validateFinite(options.xValues[i], 'computeValueTable', `xValues[${i}]`));
+    }
+  } else {
+    const [min, max] = options.range ? validateRange(options.range, 'computeValueTable') : ([-5, 5] as const);
+    const steps = options.steps !== undefined ? Math.max(1, Math.round(validateFinite(options.steps, 'computeValueTable', 'steps'))) : 10;
+    enforceLimit(steps, MAX_STEPS, 'computeValueTable', 'steps');
+    const h = (max - min) / steps;
+    for (let i = 0; i <= steps; i += 1) {
+      xs.push(i === steps ? max : min + i * h);
+    }
+  }
+
+  const rows: ValueTableRow[] = xs.map((x, idx) => {
+    if (idx % 500 === 0) checkAborted(options.signal, 'computeValueTable');
+    const y = fn(x);
+    return { x, y: Number.isFinite(y) ? y : null };
+  });
+
+  return deepFreeze({ rows });
+}
+
+export interface ComputeSymmetryOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly samples?: number | undefined;
+  readonly tolerance?: number | undefined;
+}
+
+export interface SymmetryResult {
+  readonly symmetry: 'even' | 'odd' | 'neither';
+  readonly isEven: boolean;
+  readonly isOdd: boolean;
+}
+
+export function computeSymmetry(target: EvaluableTarget, options: ComputeSymmetryOptions = {}): SymmetryResult {
+  assertPlainObject(options, 'computeSymmetry');
+  rejectUnknownKeys(options, ['range', 'samples', 'tolerance'], 'computeSymmetry');
+  const [min, max] = options.range ? validateRange(options.range, 'computeSymmetry') : ([0.1, 5] as const);
+  const samples = options.samples !== undefined ? Math.max(5, Math.round(validateFinite(options.samples, 'computeSymmetry', 'samples'))) : 25;
+  const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeSymmetry', 'tolerance') : 1e-6;
+  const fn = toScalarFn(target, 'computeSymmetry');
+
+  let even = true;
+  let odd = true;
+  const step = (max - min) / samples;
+
+  for (let i = 0; i <= samples; i += 1) {
+    const x = min + i * step;
+    const fp = fn(x);
+    const fm = fn(-x);
+    if (!Number.isFinite(fp) || !Number.isFinite(fm)) continue;
+    if (Math.abs(fp - fm) > tol) even = false;
+    if (Math.abs(fp + fm) > tol) odd = false;
+    if (!even && !odd) break;
+  }
+
+  const symmetry = even ? 'even' : odd ? 'odd' : 'neither';
+  return deepFreeze({ symmetry, isEven: even, isOdd: odd });
+}
+
+export interface ComputeSummaryOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface SummaryResult {
+  readonly range: readonly [number, number];
+  readonly symmetry: 'even' | 'odd' | 'neither';
+  readonly roots: readonly number[];
+  readonly yIntercept: number | null;
+  readonly min: Point2D | null;
+  readonly max: Point2D | null;
+  readonly area: number | null;
+}
+
+export function computeSummary(target: EvaluableTarget, options: ComputeSummaryOptions = {}): SummaryResult {
+  assertPlainObject(options, 'computeSummary');
+  rejectUnknownKeys(options, ['range', 'signal'], 'computeSummary');
+  checkAborted(options.signal, 'computeSummary');
+  const [a, b] = options.range ? validateRange(options.range, 'computeSummary') : ([-5, 5] as const);
+  const fn = toScalarFn(target, 'computeSummary');
+
+  const sym = computeSymmetry(fn, { range: [0.1, Math.max(1, Math.min(5, Math.abs(b)))] });
+  const roots = findRootsInRange(fn, a, b, 300, 1e-8, options.signal, 'computeSummary');
+  const y0 = fn(0);
+  const yIntercept = Number.isFinite(y0) ? y0 : null;
+  const opt = computeOptimum(fn, { range: [a, b], signal: options.signal });
+
+  let area: number | null = null;
+  try {
+    area = computeArea(fn, { range: [a, b], signed: true, steps: 200, signal: options.signal }).area;
+  } catch {
+    area = null;
+  }
+
+  return deepFreeze({
+    range: [a, b] as const,
+    symmetry: sym.symmetry,
+    roots,
+    yIntercept,
+    min: opt.min,
+    max: opt.max,
+    area,
+  });
+}
+
+// ============================================================================
+// 3b: Advanced Calculus & Analysis Functions (25)
+// ============================================================================
+
+export interface ComputeIntegralOptions {
+  readonly range: readonly [number, number];
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface IntegralResult {
+  readonly value: number;
+  readonly range: readonly [number, number];
+  readonly steps: number;
+}
+
+export function computeIntegral(target: EvaluableTarget, options: ComputeIntegralOptions): IntegralResult {
+  assertPlainObject(options, 'computeIntegral');
+  rejectUnknownKeys(options, ['range', 'steps', 'signal'], 'computeIntegral');
+  checkAborted(options.signal, 'computeIntegral');
+  const [a, b] = validateRange(options.range, 'computeIntegral');
+  const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeIntegral', 'steps'))) : 400;
+  enforceLimit(steps, MAX_STEPS, 'computeIntegral', 'steps');
+  const fn = toScalarFn(target, 'computeIntegral');
+  const value = simpsonComposite(fn, a, b, steps, options.signal, 'computeIntegral');
+  return deepFreeze({ value, range: [a, b] as const, steps });
+}
+
+export interface ComputeArcLengthOptions {
+  readonly range: readonly [number, number];
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ArcLengthResult {
+  readonly length: number;
+  readonly range: readonly [number, number];
+}
+
+export function computeArcLength(
+  target: EvaluableTarget | ParametricEntity,
+  options: ComputeArcLengthOptions,
+): ArcLengthResult {
+  assertPlainObject(options, 'computeArcLength');
+  rejectUnknownKeys(options, ['range', 'steps', 'signal'], 'computeArcLength');
+  checkAborted(options.signal, 'computeArcLength');
+  const [a, b] = validateRange(options.range, 'computeArcLength');
+  const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeArcLength', 'steps'))) : 400;
+  enforceLimit(steps, MAX_STEPS, 'computeArcLength', 'steps');
+
+  if (typeof target === 'object' && target !== null && 'kind' in target && target.kind === 'parametric') {
+    const param = target as ParametricEntity;
+    const fx = (t: number) => param.evaluate(t)[0];
+    const fy = (t: number) => param.evaluate(t)[1];
+    const length = simpsonComposite(
+      (t) => Math.hypot(deriv1(fx, t), deriv1(fy, t)),
+      a,
+      b,
+      steps,
+      options.signal,
+      'computeArcLength',
+    );
+    return deepFreeze({ length, range: [a, b] as const });
+  }
+
+  const fn = toScalarFn(target as EvaluableTarget, 'computeArcLength');
+  const length = simpsonComposite(
+    (x) => Math.hypot(1, deriv1(fn, x)),
+    a,
+    b,
+    steps,
+    options.signal,
+    'computeArcLength',
+  );
+  return deepFreeze({ length, range: [a, b] as const });
+}
+
+export interface ComputeAsymptotesOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ObliqueAsymptote {
+  readonly slope: number;
+  readonly intercept: number;
+}
+
+export interface AsymptotesResult {
+  readonly vertical: readonly number[];
+  readonly horizontal: readonly number[];
+  readonly oblique: readonly ObliqueAsymptote[];
+}
+
+export function computeAsymptotes(
+  target: EvaluableTarget,
+  options: ComputeAsymptotesOptions = {},
+): AsymptotesResult {
+  assertPlainObject(options, 'computeAsymptotes');
+  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeAsymptotes');
+  checkAborted(options.signal, 'computeAsymptotes');
+  const [min, max] = options.range ? validateRange(options.range, 'computeAsymptotes') : ([-10, 10] as const);
+  const samples = options.samples !== undefined ? Math.max(50, Math.round(validateFinite(options.samples, 'computeAsymptotes', 'samples'))) : 500;
+  enforceLimit(samples, MAX_STEPS, 'computeAsymptotes', 'samples');
+  const fn = toScalarFn(target, 'computeAsymptotes');
+
+  const vertical: number[] = [];
+  const step = (max - min) / samples;
+  const invFn = (x: number) => 1 / fn(x);
+
+  const pushVertical = (x: number) => {
+    const clean = Math.abs(x) < 1e-8 ? 0 : Number(x.toFixed(6));
+    if (vertical.every((v) => Math.abs(v - clean) > 1e-4)) {
+      // Verify blowup near clean
+      const l = Math.abs(fn(clean - 1e-4));
+      const r = Math.abs(fn(clean + 1e-4));
+      if (!Number.isFinite(fn(clean)) || l > 100 || r > 100) {
+        vertical.push(clean);
+      }
+    }
+  };
+
+  let prevX = min;
+  let prevInv = invFn(prevX);
+  for (let i = 1; i <= samples; i += 1) {
+    if (i % 250 === 0) checkAborted(options.signal, 'computeAsymptotes');
+    const x = min + i * step;
+    const inv = invFn(x);
+    if (!Number.isFinite(fn(x))) {
+      pushVertical(x);
+    } else if (Number.isFinite(prevInv) && Number.isFinite(inv) && prevInv * inv < 0) {
+      const pole = bisectRoot(invFn, prevX, x, 1e-8);
+      if (pole !== null) pushVertical(pole);
+    }
+    prevX = x;
+    prevInv = inv;
+  }
+
+  const horizontal: number[] = [];
+  const oblique: ObliqueAsymptote[] = [];
+
+  for (const inf of [Infinity, -Infinity]) {
+    const lim = computeLimit(fn, { at: inf });
+    if (lim.exists && lim.value !== null && Number.isFinite(lim.value)) {
+      const val = Number(lim.value.toFixed(8));
+      if (horizontal.every((h) => Math.abs(h - val) > 1e-6)) {
+        horizontal.push(val);
+      }
+    } else {
+      const s = inf === Infinity ? 1 : -1;
+      const r1 = s * 1e4;
+      const r2 = s * 2e4;
+      const r3 = s * 4e4;
+      const y1 = fn(r1);
+      const y2 = fn(r2);
+      const y3 = fn(r3);
+      if (Number.isFinite(y1) && Number.isFinite(y2) && Number.isFinite(y3)) {
+        const m1 = (y2 - y1) / (r2 - r1);
+        const m2 = (y3 - y2) / (r3 - r2);
+        if (Math.abs(m2 - m1) < 1e-4 && Math.abs(m2) > 1e-6) {
+          const m = m2;
+          const b1 = y2 - m * r2;
+          const b2 = y3 - m * r3;
+          if (Math.abs(b2 - b1) < 1e-2) {
+            const b = Math.abs(b2) < 1e-6 ? 0 : b2;
+            const mClean = Number(m.toFixed(6));
+            const bClean = Number(b.toFixed(5));
+            if (oblique.every((o) => Math.abs(o.slope - mClean) > 1e-4 || Math.abs(o.intercept - bClean) > 1e-4)) {
+              oblique.push({ slope: mClean, intercept: bClean });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return deepFreeze({
+    vertical: vertical.sort((a, b) => a - b),
+    horizontal,
+    oblique,
+  });
+}
+
+export interface ComputeCentroidOptions {
+  readonly range: readonly [number, number];
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface CentroidResult {
+  readonly centroid: Point2D;
+  readonly area: number;
+}
+
+export function computeCentroid(target: EvaluableTarget, options: ComputeCentroidOptions): CentroidResult {
+  assertPlainObject(options, 'computeCentroid');
+  rejectUnknownKeys(options, ['range', 'steps', 'signal'], 'computeCentroid');
+  checkAborted(options.signal, 'computeCentroid');
+  const [a, b] = validateRange(options.range, 'computeCentroid');
+  const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeCentroid', 'steps'))) : 400;
+  enforceLimit(steps, MAX_STEPS, 'computeCentroid', 'steps');
+  const fn = toScalarFn(target, 'computeCentroid');
+
+  const area = simpsonComposite(fn, a, b, steps, options.signal, 'computeCentroid');
+  if (Math.abs(area) < 1e-12) {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.COMPUTATION_FAILED, 'computeCentroid', 'Area is zero; centroid is undefined.');
+  }
+  const mx = simpsonComposite((x) => x * fn(x), a, b, steps, options.signal, 'computeCentroid');
+  const my = simpsonComposite((x) => 0.5 * fn(x) * fn(x), a, b, steps, options.signal, 'computeCentroid');
+
+  return deepFreeze({
+    centroid: [mx / area, my / area] as const,
+    area,
+  });
+}
+
+export interface ConcavityInterval {
+  readonly range: readonly [number, number];
+  readonly concavity: 'up' | 'down' | 'linear';
+}
+
+export interface ComputeConcavityOptions {
+  readonly range: readonly [number, number];
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ConcavityResult {
+  readonly intervals: readonly ConcavityInterval[];
+  readonly inflectionPoints: readonly Point2D[];
+}
+
+export function computeConcavity(target: EvaluableTarget, options: ComputeConcavityOptions): ConcavityResult {
+  assertPlainObject(options, 'computeConcavity');
+  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeConcavity');
+  checkAborted(options.signal, 'computeConcavity');
+  const [a, b] = validateRange(options.range, 'computeConcavity');
+  const samples = options.samples !== undefined ? Math.max(20, Math.round(validateFinite(options.samples, 'computeConcavity', 'samples'))) : 300;
+  enforceLimit(samples, MAX_STEPS, 'computeConcavity', 'samples');
+  const fn = toScalarFn(target, 'computeConcavity');
+
+  const d2 = (x: number) => deriv2(fn, x);
+  const candidates = findRootsInRange(d2, a, b, samples, 1e-5, options.signal, 'computeConcavity');
+  const inflections: number[] = [];
+  for (const r of candidates) {
+    const left = d2(r - 1e-3);
+    const right = d2(r + 1e-3);
+    if (Number.isFinite(left) && Number.isFinite(right) && left * right < 0) {
+      inflections.push(r);
+    }
+  }
+
+  const pts = [a, ...inflections.filter((x) => x > a + 1e-6 && x < b - 1e-6), b];
+  const intervals: ConcavityInterval[] = [];
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const p0 = pts[i]!;
+    const p1 = pts[i + 1]!;
+    const mid = 0.5 * (p0 + p1);
+    const v = d2(mid);
+    const concavity = Math.abs(v) < 1e-6 ? 'linear' : v > 0 ? 'up' : 'down';
+    intervals.push({ range: [p0, p1] as const, concavity });
+  }
+
+  return deepFreeze({
+    intervals,
+    inflectionPoints: inflections.map((x) => [x, fn(x)] as const),
+  });
+}
+
+export interface ConicAnalysisResult {
+  readonly conicType: string;
+  readonly discriminant: number;
+  readonly center: Point2D;
+  readonly eccentricity: number | null;
+  readonly foci: readonly Point2D[];
+  readonly vertices: readonly Point2D[];
+}
+
+export function computeConic(conic: ConicEntity): ConicAnalysisResult {
+  if (!conic || conic.kind !== 'conic') {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.WRONG_KIND, 'computeConic', 'Expected a ConicEntity.');
+  }
+  const { A, B, C } = conic.coeffs;
+  const discriminant = B * B - 4 * A * C;
+  const center: Point2D = conic.center ?? [0, 0];
+  const [cx, cy] = center;
+
+  let eccentricity: number | null = null;
+  const foci: Point2D[] = [];
+  const vertices: Point2D[] = [];
+
+  if (conic.conicType === 'circle') {
+    const r = conic.radius ?? 1;
+    eccentricity = 0;
+    foci.push([cx, cy]);
+    vertices.push([cx + r, cy], [cx - r, cy], [cx, cy + r], [cx, cy - r]);
+  } else if (conic.conicType === 'ellipse') {
+    const a = conic.a ?? 2;
+    const b = conic.b ?? 1;
+    const major = Math.max(a, b);
+    const minor = Math.min(a, b);
+    const c = Math.sqrt(Math.max(0, major * major - minor * minor));
+    eccentricity = c / major;
+    if (a >= b) {
+      foci.push([cx - c, cy], [cx + c, cy]);
+      vertices.push([cx - a, cy], [cx + a, cy], [cx, cy - b], [cx, cy + b]);
+    } else {
+      foci.push([cx, cy - c], [cx, cy + c]);
+      vertices.push([cx, cy - b], [cx, cy + b], [cx - a, cy], [cx + a, cy]);
+    }
+  } else if (conic.conicType === 'hyperbola') {
+    const a = conic.a ?? 1;
+    const b = conic.b ?? 1;
+    const c = Math.hypot(a, b);
+    eccentricity = c / a;
+    foci.push([cx - c, cy], [cx + c, cy]);
+    vertices.push([cx - a, cy], [cx + a, cy]);
+  } else if (conic.conicType === 'parabola') {
+    const p = conic.p ?? 1;
+    eccentricity = 1;
+    foci.push([cx, cy + p]);
+    vertices.push([cx, cy]);
+  }
+
+  return deepFreeze({
+    conicType: conic.conicType,
+    discriminant,
+    center,
+    eccentricity,
+    foci,
+    vertices,
+  });
+}
+
+export interface ComputeContinuityOptions {
+  readonly at: number;
+  readonly tolerance?: number | undefined;
+}
+
+export interface ContinuityResult {
+  readonly continuous: boolean;
+  readonly at: number;
+  readonly value: number | null;
+  readonly leftLimit: number | null;
+  readonly rightLimit: number | null;
+  readonly discontinuityType: 'none' | 'removable' | 'jump' | 'infinite' | 'missing';
+}
+
+export function computeContinuity(target: EvaluableTarget, options: ComputeContinuityOptions): ContinuityResult {
+  assertPlainObject(options, 'computeContinuity');
+  rejectUnknownKeys(options, ['at', 'tolerance'], 'computeContinuity');
+  const at = validateFinite(options.at, 'computeContinuity', 'at');
+  const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeContinuity', 'tolerance') : 1e-5;
+  const fn = toScalarFn(target, 'computeContinuity');
+
+  const rawVal = fn(at);
+  const value = Number.isFinite(rawVal) ? rawVal : null;
+  const lim = computeLimit(fn, { at, tolerance: tol });
+
+  if (lim.left === Infinity || lim.left === -Infinity || lim.right === Infinity || lim.right === -Infinity) {
+    return deepFreeze({
+      continuous: false,
+      at,
+      value,
+      leftLimit: lim.left,
+      rightLimit: lim.right,
+      discontinuityType: 'infinite',
+    });
+  }
+  if (!lim.exists || lim.value === null) {
+    return deepFreeze({
+      continuous: false,
+      at,
+      value,
+      leftLimit: lim.left,
+      rightLimit: lim.right,
+      discontinuityType: lim.left !== null && lim.right !== null ? 'jump' : 'missing',
+    });
+  }
+  if (value === null || Math.abs(value - lim.value) > tol) {
+    return deepFreeze({
+      continuous: false,
+      at,
+      value,
+      leftLimit: lim.left,
+      rightLimit: lim.right,
+      discontinuityType: 'removable',
+    });
+  }
+  return deepFreeze({
+    continuous: true,
+    at,
+    value,
+    leftLimit: lim.left,
+    rightLimit: lim.right,
+    discontinuityType: 'none',
+  });
+}
+
+export interface ComputeCurveIntersectionsOptions {
+  readonly range: readonly [number, number];
+  readonly samples?: number | undefined;
+  readonly tolerance?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export function computeCurveIntersections(
+  fTarget: EvaluableTarget,
+  gTarget: EvaluableTarget,
+  options: ComputeCurveIntersectionsOptions,
+): readonly Point2D[] {
+  assertPlainObject(options, 'computeCurveIntersections');
+  rejectUnknownKeys(options, ['range', 'samples', 'tolerance', 'signal'], 'computeCurveIntersections');
+  checkAborted(options.signal, 'computeCurveIntersections');
+  const [a, b] = validateRange(options.range, 'computeCurveIntersections');
+  const samples = options.samples !== undefined ? Math.max(20, Math.round(validateFinite(options.samples, 'computeCurveIntersections', 'samples'))) : 400;
+  const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeCurveIntersections', 'tolerance') : 1e-8;
+  const f = toScalarFn(fTarget, 'computeCurveIntersections');
+  const g = toScalarFn(gTarget, 'computeCurveIntersections');
+
+  const xs = findRootsInRange((x) => f(x) - g(x), a, b, samples, tol, options.signal, 'computeCurveIntersections');
+  return deepFreeze(xs.map((x) => [x, f(x)] as const));
+}
+
+export interface ComputeCurvePathOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export function computeCurvePath(
+  target: EvaluableTarget | ParametricEntity | PolarEntity | SplineEntity,
+  options: ComputeCurvePathOptions = {},
+): readonly Point2D[] {
+  assertPlainObject(options, 'computeCurvePath');
+  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeCurvePath');
+  checkAborted(options.signal, 'computeCurvePath');
+  const samples = options.samples !== undefined ? Math.max(2, Math.round(validateFinite(options.samples, 'computeCurvePath', 'samples'))) : 120;
+  enforceLimit(samples, MAX_STEPS, 'computeCurvePath', 'samples');
+
+  const pts: Point2D[] = [];
+  if (typeof target === 'object' && target !== null && 'kind' in target) {
+    if (target.kind === 'parametric') {
+      const p = target as ParametricEntity;
+      const [t0, t1] = options.range ? validateRange(options.range, 'computeCurvePath') : p.tRange;
+      for (let i = 0; i <= samples; i += 1) {
+        if (i % 500 === 0) checkAborted(options.signal, 'computeCurvePath');
+        const t = i === samples ? t1 : t0 + ((t1 - t0) * i) / samples;
+        const pt = p.evaluate(t);
+        if (Number.isFinite(pt[0]) && Number.isFinite(pt[1])) pts.push(pt);
+      }
+      return deepFreeze(pts);
+    }
+    if (target.kind === 'polar') {
+      const p = target as PolarEntity;
+      const [t0, t1] = options.range ? validateRange(options.range, 'computeCurvePath') : p.thetaRange;
+      for (let i = 0; i <= samples; i += 1) {
+        if (i % 500 === 0) checkAborted(options.signal, 'computeCurvePath');
+        const th = i === samples ? t1 : t0 + ((t1 - t0) * i) / samples;
+        const pt = p.evaluate(th);
+        if (Number.isFinite(pt[0]) && Number.isFinite(pt[1])) pts.push(pt);
+      }
+      return deepFreeze(pts);
+    }
+    if (target.kind === 'spline') {
+      const sp = target as SplineEntity;
+      for (let i = 0; i <= samples; i += 1) {
+        if (i % 500 === 0) checkAborted(options.signal, 'computeCurvePath');
+        pts.push(sp.evaluate(i / samples));
+      }
+      return deepFreeze(pts);
+    }
+  }
+
+  const fn = toScalarFn(target as EvaluableTarget, 'computeCurvePath');
+  const [x0, x1] = options.range ? validateRange(options.range, 'computeCurvePath') : ([-5, 5] as const);
+  for (let i = 0; i <= samples; i += 1) {
+    if (i % 500 === 0) checkAborted(options.signal, 'computeCurvePath');
+    const x = i === samples ? x1 : x0 + ((x1 - x0) * i) / samples;
+    const y = fn(x);
+    if (Number.isFinite(y)) pts.push([x, y] as const);
+  }
+  return deepFreeze(pts);
+}
+
+export interface ComputeDifferentiabilityOptions {
+  readonly at: number;
+  readonly tolerance?: number | undefined;
+}
+
+export interface DifferentiabilityResult {
+  readonly differentiable: boolean;
+  readonly at: number;
+  readonly derivative: number | null;
+  readonly leftDerivative: number | null;
+  readonly rightDerivative: number | null;
+}
+
+export function computeDifferentiability(
+  target: EvaluableTarget,
+  options: ComputeDifferentiabilityOptions,
+): DifferentiabilityResult {
+  assertPlainObject(options, 'computeDifferentiability');
+  rejectUnknownKeys(options, ['at', 'tolerance'], 'computeDifferentiability');
+  const at = validateFinite(options.at, 'computeDifferentiability', 'at');
+  const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeDifferentiability', 'tolerance') : 1e-3;
+  const fn = toScalarFn(target, 'computeDifferentiability');
+
+  const cont = computeContinuity(fn, { at });
+  if (!cont.continuous) {
+    return deepFreeze({
+      differentiable: false,
+      at,
+      derivative: null,
+      leftDerivative: null,
+      rightDerivative: null,
+    });
+  }
+
+  const h = 1e-5;
+  const y0 = fn(at);
+  const dl = (y0 - fn(at - h)) / h;
+  const dr = (fn(at + h) - y0) / h;
+  const leftD = Number.isFinite(dl) ? dl : null;
+  const rightD = Number.isFinite(dr) ? dr : null;
+
+  const diffOk = leftD !== null && rightD !== null && Math.abs(leftD - rightD) <= tol;
+  return deepFreeze({
+    differentiable: diffOk,
+    at,
+    derivative: diffOk ? 0.5 * (leftD + rightD) : null,
+    leftDerivative: leftD,
+    rightDerivative: rightD,
+  });
+}
+
+export interface ComputeInverseOptions {
+  readonly range: readonly [number, number];
+  readonly samples?: number | undefined;
+}
+
+export interface InverseResult {
+  readonly isMonotonic: boolean;
+  readonly direction: 'increasing' | 'decreasing' | 'non-monotonic';
+  readonly points: readonly Point2D[];
+  readonly evaluateInverse: (y: number) => number | null;
+}
+
+export function computeInverse(target: EvaluableTarget, options: ComputeInverseOptions): InverseResult {
+  assertPlainObject(options, 'computeInverse');
+  rejectUnknownKeys(options, ['range', 'samples'], 'computeInverse');
+  const [a, b] = validateRange(options.range, 'computeInverse');
+  const samples = options.samples !== undefined ? Math.max(10, Math.round(validateFinite(options.samples, 'computeInverse', 'samples'))) : 100;
+  const fn = toScalarFn(target, 'computeInverse');
+
+  let inc = true;
+  let dec = true;
+  const points: Point2D[] = [];
+  let prevY = fn(a);
+  points.push([prevY, a]);
+
+  for (let i = 1; i <= samples; i += 1) {
+    const x = a + ((b - a) * i) / samples;
+    const y = fn(x);
+    if (y < prevY - 1e-12) inc = false;
+    if (y > prevY + 1e-12) dec = false;
+    prevY = y;
+    if (Number.isFinite(y)) points.push([y, x]);
+  }
+
+  const direction = inc ? 'increasing' : dec ? 'decreasing' : 'non-monotonic';
+  const evaluateInverse = (yTarget: number): number | null => {
+    if (!inc && !dec) return null;
+    return bisectRoot((x) => fn(x) - yTarget, a, b, 1e-9);
+  };
+
+  return deepFreeze({
+    isMonotonic: inc || dec,
+    direction,
+    points,
+    evaluateInverse,
+  });
+}
+
+export interface ComputeKinematicsOptions {
+  readonly at: number;
+}
+
+export interface KinematicsResult {
+  readonly t: number;
+  readonly position: Point2D;
+  readonly velocity: Point2D;
+  readonly acceleration: Point2D;
+  readonly speed: number;
+  readonly curvature: number;
+}
+
+export function computeKinematics(
+  target: ParametricEntity | EvaluableTarget,
+  options: ComputeKinematicsOptions,
+): KinematicsResult {
+  assertPlainObject(options, 'computeKinematics');
+  rejectUnknownKeys(options, ['at'], 'computeKinematics');
+  const t = validateFinite(options.at, 'computeKinematics', 'at');
+
+  if (typeof target === 'object' && target !== null && 'kind' in target && target.kind === 'parametric') {
+    const p = target as ParametricEntity;
+    const fx = (u: number) => p.evaluate(u)[0];
+    const fy = (u: number) => p.evaluate(u)[1];
+    const pos = p.evaluate(t);
+    const vx = deriv1(fx, t);
+    const vy = deriv1(fy, t);
+    const ax = deriv2(fx, t);
+    const ay = deriv2(fy, t);
+    const speed = Math.hypot(vx, vy);
+    const curvature = speed > 1e-12 ? Math.abs(vx * ay - vy * ax) / Math.pow(speed, 3) : 0;
+    return deepFreeze({
+      t,
+      position: pos,
+      velocity: [vx, vy] as const,
+      acceleration: [ax, ay] as const,
+      speed,
+      curvature,
+    });
+  }
+
+  const fn = toScalarFn(target as EvaluableTarget, 'computeKinematics');
+  const s = fn(t);
+  const v = deriv1(fn, t);
+  const a = deriv2(fn, t);
+  return deepFreeze({
+    t,
+    position: [t, s] as const,
+    velocity: [1, v] as const,
+    acceleration: [0, a] as const,
+    speed: Math.abs(v),
+    curvature: Math.abs(a) / Math.pow(1 + v * v, 1.5),
+  });
+}
+
+export interface ComputeNormalOptions {
+  readonly at: number;
+}
+
+export interface LineEquationResult {
+  readonly point: Point2D;
+  readonly slope: number;
+  readonly intercept: number;
+  readonly equation: string;
+  readonly evaluate: (x: number) => number;
+}
+
+export function computeNormal(target: EvaluableTarget, options: ComputeNormalOptions): LineEquationResult {
+  assertPlainObject(options, 'computeNormal');
+  rejectUnknownKeys(options, ['at'], 'computeNormal');
+  const x0 = validateFinite(options.at, 'computeNormal', 'at');
+  const fn = toScalarFn(target, 'computeNormal');
+  const y0 = fn(x0);
+  const m = deriv1(fn, x0);
+  if (Math.abs(m) < 1e-12) {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.COMPUTATION_FAILED,
+      'computeNormal',
+      `Normal line at x = ${x0} is vertical (f'(x) = 0).`,
+    );
+  }
+  const slope = -1 / m;
+  const intercept = y0 - slope * x0;
+  return deepFreeze({
+    point: [x0, y0] as const,
+    slope,
+    intercept,
+    equation: `y = ${slope.toFixed(6)}*x + ${intercept.toFixed(6)}`,
+    evaluate: (x: number) => slope * x + intercept,
+  });
+}
+
+export interface ComputeOptimumOptions {
+  readonly range: readonly [number, number];
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface OptimumResult {
+  readonly min: Point2D | null;
+  readonly max: Point2D | null;
+  readonly localMinima: readonly Point2D[];
+  readonly localMaxima: readonly Point2D[];
+}
+
+function goldenMin(fn: (x: number) => number, a: number, b: number, tol = 1e-9): Point2D {
+  const phi = (Math.sqrt(5) - 1) / 2;
+  let lo = a;
+  let hi = b;
+  let c = hi - phi * (hi - lo);
+  let d = lo + phi * (hi - lo);
+  let fc = fn(c);
+  let fd = fn(d);
+  for (let i = 0; i < 60 && Math.abs(hi - lo) > tol; i += 1) {
+    if (fc < fd) {
+      hi = d;
+      d = c;
+      fd = fc;
+      c = hi - phi * (hi - lo);
+      fc = fn(c);
+    } else {
+      lo = c;
+      c = d;
+      fc = fd;
+      d = lo + phi * (hi - lo);
+      fd = fn(d);
+    }
+  }
+  const x = 0.5 * (lo + hi);
+  return [x, fn(x)] as const;
+}
+
+export function computeOptimum(target: EvaluableTarget, options: ComputeOptimumOptions): OptimumResult {
+  assertPlainObject(options, 'computeOptimum');
+  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeOptimum');
+  checkAborted(options.signal, 'computeOptimum');
+  const [a, b] = validateRange(options.range, 'computeOptimum');
+  const samples = options.samples !== undefined ? Math.max(20, Math.round(validateFinite(options.samples, 'computeOptimum', 'samples'))) : 200;
+  enforceLimit(samples, MAX_STEPS, 'computeOptimum', 'samples');
+  const fn = toScalarFn(target, 'computeOptimum');
+
+  const localMinima: Point2D[] = [];
+  const localMaxima: Point2D[] = [];
+  const step = (b - a) / samples;
+
+  let minPt: Point2D | null = null;
+  let maxPt: Point2D | null = null;
+
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i <= samples; i += 1) {
+    if (i % 250 === 0) checkAborted(options.signal, 'computeOptimum');
+    const x = i === samples ? b : a + i * step;
+    const y = fn(x);
+    xs.push(x);
+    ys.push(y);
+    if (Number.isFinite(y)) {
+      if (!minPt || y < minPt[1]) minPt = [x, y];
+      if (!maxPt || y > maxPt[1]) maxPt = [x, y];
+    }
+  }
+
+  for (let i = 1; i < samples; i += 1) {
+    const yPrev = ys[i - 1]!;
+    const yCurr = ys[i]!;
+    const yNext = ys[i + 1]!;
+    if (!Number.isFinite(yPrev) || !Number.isFinite(yCurr) || !Number.isFinite(yNext)) continue;
+    if (yCurr < yPrev && yCurr < yNext) {
+      const refined = goldenMin(fn, xs[i - 1]!, xs[i + 1]!);
+      localMinima.push(refined);
+      if (!minPt || refined[1] < minPt[1]) minPt = refined;
+    } else if (yCurr > yPrev && yCurr > yNext) {
+      const refinedNeg = goldenMin((x) => -fn(x), xs[i - 1]!, xs[i + 1]!);
+      const refined: Point2D = [refinedNeg[0], -refinedNeg[1]];
+      localMaxima.push(refined);
+      if (!maxPt || refined[1] > maxPt[1]) maxPt = refined;
+    }
+  }
+
+  return deepFreeze({
+    min: minPt,
+    max: maxPt,
+    localMinima,
+    localMaxima,
+  });
+}
+
+export interface ComputeParamConditionOptions {
+  readonly paramName: string;
+  readonly paramRange: readonly [number, number];
+  readonly xRange: readonly [number, number];
+  readonly predicate: (rootsCount: number, values: readonly number[]) => boolean;
+  readonly paramSteps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ParamConditionResult {
+  readonly paramName: string;
+  readonly matchingValues: readonly number[];
+  readonly totalTested: number;
+}
+
+export function computeParamCondition(
+  exprOrFn: string | ScalarFn | FunctionEntity,
+  options: ComputeParamConditionOptions,
+): ParamConditionResult {
+  assertPlainObject(options, 'computeParamCondition');
+  rejectUnknownKeys(
+    options,
+    ['paramName', 'paramRange', 'xRange', 'predicate', 'paramSteps', 'signal'],
+    'computeParamCondition',
+  );
+  checkAborted(options.signal, 'computeParamCondition');
+  const [pMin, pMax] = validateRange(options.paramRange, 'computeParamCondition');
+  const [xMin, xMax] = validateRange(options.xRange, 'computeParamCondition');
+  const steps = options.paramSteps !== undefined ? Math.max(5, Math.round(validateFinite(options.paramSteps, 'computeParamCondition', 'paramSteps'))) : 50;
+  enforceLimit(steps, MAX_STEPS, 'computeParamCondition', 'paramSteps');
+  const fn = toScalarFn(exprOrFn, 'computeParamCondition');
+
+  const matchingValues: number[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    if (i % 20 === 0) checkAborted(options.signal, 'computeParamCondition');
+    const pVal = i === steps ? pMax : pMin + ((pMax - pMin) * i) / steps;
+    const boundFn = (x: number) => fn(x, { [options.paramName]: pVal });
+    const roots = findRootsInRange(boundFn, xMin, xMax, 100, 1e-6);
+    const sampleVals = [boundFn(xMin), boundFn(0.5 * (xMin + xMax)), boundFn(xMax)];
+    if (options.predicate(roots.length, sampleVals)) {
+      matchingValues.push(Number(pVal.toFixed(6)));
+    }
+  }
+
+  return deepFreeze({
+    paramName: options.paramName,
+    matchingValues,
+    totalTested: steps + 1,
+  });
+}
+
+export interface ComputeParametricAnalysisOptions {
+  readonly range?: readonly [number, number] | undefined;
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ParametricAnalysisResult {
+  readonly tRange: readonly [number, number];
+  readonly arcLength: number;
+  readonly bounds: Readonly<{ x: readonly [number, number]; y: readonly [number, number] }>;
+  readonly startPoint: Point2D;
+  readonly endPoint: Point2D;
+}
+
+export function computeParametricAnalysis(
+  entity: ParametricEntity,
+  options: ComputeParametricAnalysisOptions = {},
+): ParametricAnalysisResult {
+  if (!entity || entity.kind !== 'parametric') {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.WRONG_KIND, 'computeParametricAnalysis', 'Expected a ParametricEntity.');
+  }
+  assertPlainObject(options, 'computeParametricAnalysis');
+  rejectUnknownKeys(options, ['range', 'steps', 'signal'], 'computeParametricAnalysis');
+  checkAborted(options.signal, 'computeParametricAnalysis');
+  const tRange = options.range ? validateRange(options.range, 'computeParametricAnalysis') : entity.tRange;
+  const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeParametricAnalysis', 'steps'))) : 200;
+
+  const arc = computeArcLength(entity, { range: tRange, steps, signal: options.signal });
+  const pts = computeCurvePath(entity, { range: tRange, samples: steps, signal: options.signal });
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  return deepFreeze({
+    tRange,
+    arcLength: arc.length,
+    bounds: { x: [minX, maxX] as const, y: [minY, maxY] as const },
+    startPoint: entity.evaluate(tRange[0]),
+    endPoint: entity.evaluate(tRange[1]),
+  });
+}
+
+export interface ComputeSolidOptions {
+  readonly range: readonly [number, number];
+  readonly axis?: 'x' | 'y' | undefined;
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface SolidResult {
+  readonly volume: number;
+  readonly axis: 'x' | 'y';
+  readonly range: readonly [number, number];
+}
+
+export function computeSolid(target: EvaluableTarget, options: ComputeSolidOptions): SolidResult {
+  assertPlainObject(options, 'computeSolid');
+  rejectUnknownKeys(options, ['range', 'axis', 'steps', 'signal'], 'computeSolid');
+  checkAborted(options.signal, 'computeSolid');
+  const [a, b] = validateRange(options.range, 'computeSolid');
+  const axis = options.axis ?? 'x';
+  if (axis !== 'x' && axis !== 'y') {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_OPTION, 'computeSolid', `Axis must be "x" or "y".`);
+  }
+  const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeSolid', 'steps'))) : 400;
+  const fn = toScalarFn(target, 'computeSolid');
+
+  const volume =
+    axis === 'x'
+      ? Math.PI * simpsonComposite((x) => { const y = fn(x); return y * y; }, a, b, steps, options.signal, 'computeSolid')
+      : 2 * Math.PI * simpsonComposite((x) => Math.abs(x * fn(x)), a, b, steps, options.signal, 'computeSolid');
+
+  return deepFreeze({ volume, axis, range: [a, b] as const });
+}
+
+export interface ComputeSolutionsAtOptions {
+  readonly range: readonly [number, number];
+  readonly y?: number | undefined;
+  readonly samples?: number | undefined;
+  readonly tolerance?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export function computeSolutionsAt(
+  target: EvaluableTarget,
+  options: ComputeSolutionsAtOptions,
+): readonly number[] {
+  assertPlainObject(options, 'computeSolutionsAt');
+  rejectUnknownKeys(options, ['range', 'y', 'samples', 'tolerance', 'signal'], 'computeSolutionsAt');
+  checkAborted(options.signal, 'computeSolutionsAt');
+  const [a, b] = validateRange(options.range, 'computeSolutionsAt');
+  const targetY = options.y !== undefined ? validateFinite(options.y, 'computeSolutionsAt', 'y') : 0;
+  const samples = options.samples !== undefined ? Math.max(20, Math.round(validateFinite(options.samples, 'computeSolutionsAt', 'samples'))) : 400;
+  const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeSolutionsAt', 'tolerance') : 1e-9;
+  const fn = toScalarFn(target, 'computeSolutionsAt');
+  return deepFreeze(findRootsInRange((x) => fn(x) - targetY, a, b, samples, tol, options.signal, 'computeSolutionsAt'));
+}
+
+export interface ComputeSpecialPointsOptions {
+  readonly range: readonly [number, number];
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface SpecialPointsResult {
+  readonly xIntercepts: readonly Point2D[];
+  readonly yIntercept: Point2D | null;
+  readonly extrema: readonly Point2D[];
+  readonly inflectionPoints: readonly Point2D[];
+}
+
+export function computeSpecialPoints(
+  target: EvaluableTarget,
+  options: ComputeSpecialPointsOptions,
+): SpecialPointsResult {
+  assertPlainObject(options, 'computeSpecialPoints');
+  rejectUnknownKeys(options, ['range', 'signal'], 'computeSpecialPoints');
+  checkAborted(options.signal, 'computeSpecialPoints');
+  const [a, b] = validateRange(options.range, 'computeSpecialPoints');
+  const fn = toScalarFn(target, 'computeSpecialPoints');
+
+  const roots = findRootsInRange(fn, a, b, 300, 1e-8, options.signal, 'computeSpecialPoints');
+  const xIntercepts: Point2D[] = roots.map((x) => [x, 0] as const);
+  const y0 = fn(0);
+  const yIntercept: Point2D | null = a <= 0 && b >= 0 && Number.isFinite(y0) ? [0, y0] : null;
+  const opt = computeOptimum(fn, { range: [a, b], signal: options.signal });
+  const conc = computeConcavity(fn, { range: [a, b], signal: options.signal });
+
+  return deepFreeze({
+    xIntercepts,
+    yIntercept,
+    extrema: [...opt.localMinima, ...opt.localMaxima],
+    inflectionPoints: conc.inflectionPoints,
+  });
+}
+
+export interface ComputeSurfaceAreaOptions {
+  readonly range: readonly [number, number];
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface SurfaceAreaResult {
+  readonly surfaceArea: number;
+  readonly range: readonly [number, number];
+}
+
+export function computeSurfaceArea(
+  target: EvaluableTarget,
+  options: ComputeSurfaceAreaOptions,
+): SurfaceAreaResult {
+  assertPlainObject(options, 'computeSurfaceArea');
+  rejectUnknownKeys(options, ['range', 'steps', 'signal'], 'computeSurfaceArea');
+  checkAborted(options.signal, 'computeSurfaceArea');
+  const [a, b] = validateRange(options.range, 'computeSurfaceArea');
+  const steps = options.steps !== undefined ? Math.max(10, Math.round(validateFinite(options.steps, 'computeSurfaceArea', 'steps'))) : 400;
+  const fn = toScalarFn(target, 'computeSurfaceArea');
+
+  const surfaceArea =
+    2 *
+    Math.PI *
+    simpsonComposite(
+      (x) => Math.abs(fn(x)) * Math.hypot(1, deriv1(fn, x)),
+      a,
+      b,
+      steps,
+      options.signal,
+      'computeSurfaceArea',
+    );
+  return deepFreeze({ surfaceArea, range: [a, b] as const });
+}
+
+export interface ComputeTangentsOptions {
+  readonly at: number;
+}
+
+export function computeTangents(target: EvaluableTarget, options: ComputeTangentsOptions): LineEquationResult {
+  assertPlainObject(options, 'computeTangents');
+  rejectUnknownKeys(options, ['at'], 'computeTangents');
+  const x0 = validateFinite(options.at, 'computeTangents', 'at');
+  const fn = toScalarFn(target, 'computeTangents');
+  const y0 = fn(x0);
+  if (!Number.isFinite(y0)) {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.COMPUTATION_FAILED,
+      'computeTangents',
+      `Function is not finite at x = ${x0}.`,
+    );
+  }
+  const slope = deriv1(fn, x0);
+  const intercept = y0 - slope * x0;
+  return deepFreeze({
+    point: [x0, y0] as const,
+    slope,
+    intercept,
+    equation: `y = ${slope.toFixed(6)}*x + ${intercept.toFixed(6)}`,
+    evaluate: (x: number) => slope * x + intercept,
+  });
+}
+
+export interface ComputeTaylorOptions {
+  readonly at?: number | undefined;
+  readonly degree?: number | undefined;
+}
+
+export interface TaylorResult {
+  readonly at: number;
+  readonly degree: number;
+  readonly coefficients: readonly number[];
+  readonly polynomial: FunctionEntity;
+  readonly evaluate: (x: number) => number;
+}
+
+export function computeTaylor(target: EvaluableTarget, options: ComputeTaylorOptions = {}): TaylorResult {
+  assertPlainObject(options, 'computeTaylor');
+  rejectUnknownKeys(options, ['at', 'degree'], 'computeTaylor');
+  const x0 = options.at !== undefined ? validateFinite(options.at, 'computeTaylor', 'at') : 0;
+  const degree = options.degree !== undefined ? Math.max(0, Math.min(8, Math.round(validateFinite(options.degree, 'computeTaylor', 'degree')))) : 4;
+  const fn = toScalarFn(target, 'computeTaylor');
+
+  // Compute k-th derivative at x0 using central finite differences on a complex/stencil grid
+  // Using binomial finite difference of order k with step h tailored for numerical stability
+  const coeffs: number[] = [];
+  let fact = 1;
+  for (let k = 0; k <= degree; k += 1) {
+    if (k > 0) fact *= k;
+    let dk: number;
+    if (k === 0) {
+      dk = fn(x0);
+    } else if (k === 1) {
+      dk = deriv1(fn, x0, 1e-5);
+    } else if (k === 2) {
+      dk = deriv2(fn, x0, 1e-4);
+    } else {
+      // Central k-th finite difference with step h = 10^(-6/(k+2))
+      const h = Math.pow(10, -4.5 / k);
+      let sum = 0;
+      let binom = 1;
+      for (let j = 0; j <= k; j += 1) {
+        if (j > 0) binom = (binom * (k - j + 1)) / j;
+        const sign = j % 2 === 0 ? 1 : -1;
+        sum += sign * binom * fn(x0 + (k / 2 - j) * h);
+      }
+      dk = sum / Math.pow(h, k);
+    }
+    coeffs.push(dk / fact);
+  }
+
+  const evaluate = (x: number): number => {
+    const dx = x - x0;
+    let acc = 0;
+    for (let k = coeffs.length - 1; k >= 0; k -= 1) {
+      acc = acc * dx + (coeffs[k] ?? 0);
+    }
+    return acc;
+  };
+
+  const polynomial = createFunction(evaluate);
+  return deepFreeze({
+    at: x0,
+    degree,
+    coefficients: coeffs,
+    polynomial,
+    evaluate,
+  });
+}
+
+export interface VariationInterval {
+  readonly range: readonly [number, number];
+  readonly derivativeSign: '+' | '-' | '0';
+  readonly trend: 'increasing' | 'decreasing' | 'constant';
+}
+
+export interface VariationPoint {
+  readonly x: number;
+  readonly y: number | null;
+  readonly derivative: number | null;
+  readonly kind: 'boundary' | 'extremum' | 'stationary' | 'discontinuity';
+}
+
+export interface ComputeVariationTableOptions {
+  readonly range: readonly [number, number];
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface VariationTableResult {
+  readonly range: readonly [number, number];
+  readonly points: readonly VariationPoint[];
+  readonly intervals: readonly VariationInterval[];
+}
+
+export function computeVariationTable(
+  target: EvaluableTarget,
+  options: ComputeVariationTableOptions,
+): VariationTableResult {
+  assertPlainObject(options, 'computeVariationTable');
+  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeVariationTable');
+  checkAborted(options.signal, 'computeVariationTable');
+  const [a, b] = validateRange(options.range, 'computeVariationTable');
+  const samples = options.samples !== undefined ? Math.max(40, Math.round(validateFinite(options.samples, 'computeVariationTable', 'samples'))) : 300;
+  const fn = toScalarFn(target, 'computeVariationTable');
+
+  const d1 = (x: number) => deriv1(fn, x);
+  const critXs = findRootsInRange(d1, a, b, samples, 1e-6, options.signal, 'computeVariationTable')
+    .filter((x) => x > a + 1e-5 && x < b - 1e-5);
+
+  const allXs = [a, ...critXs, b];
+  const points: VariationPoint[] = allXs.map((x, idx) => {
+    const yRaw = fn(x);
+    const y = Number.isFinite(yRaw) ? yRaw : null;
+    const dRaw = d1(x);
+    const derivative = Number.isFinite(dRaw) ? (Math.abs(dRaw) < 1e-6 ? 0 : dRaw) : null;
+    let kind: VariationPoint['kind'] = idx === 0 || idx === allXs.length - 1 ? 'boundary' : 'stationary';
+    if (y === null) {
+      kind = 'discontinuity';
+    } else if (kind === 'stationary') {
+      const dl = d1(x - 1e-3);
+      const dr = d1(x + 1e-3);
+      if (Number.isFinite(dl) && Number.isFinite(dr) && dl * dr < 0) {
+        kind = 'extremum';
+      }
+    }
+    return { x, y, derivative, kind };
+  });
+
+  const intervals: VariationInterval[] = [];
+  for (let i = 0; i < allXs.length - 1; i += 1) {
+    const x0 = allXs[i]!;
+    const x1 = allXs[i + 1]!;
+    const mid = 0.5 * (x0 + x1);
+    const d = d1(mid);
+    const derivativeSign = Math.abs(d) < 1e-7 ? '0' : d > 0 ? '+' : '-';
+    const trend = derivativeSign === '+' ? 'increasing' : derivativeSign === '-' ? 'decreasing' : 'constant';
+    intervals.push({ range: [x0, x1] as const, derivativeSign, trend });
+  }
+
+  return deepFreeze({
+    range: [a, b] as const,
+    points,
+    intervals,
+  });
+}
+
+export type OdeRhs = string | ((x: number, y: number) => number);
+
+export interface SolveOdeRk4Options {
+  readonly x0: number;
+  readonly y0: number;
+  readonly xEnd: number;
+  readonly steps?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface OdeResult {
+  readonly method: 'rk4' | 'euler';
+  readonly points: readonly Point2D[];
+  readonly finalPoint: Point2D;
+  readonly steps: number;
+}
+
+function toOdeFn(rhs: OdeRhs, operation: string): (x: number, y: number) => number {
+  if (typeof rhs === 'function') return rhs;
+  if (typeof rhs === 'string') {
+    const compiled = compileExpression(rhs);
+    return (x, y) => compiled({ x, y, t: x });
+  }
+  throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, operation, 'Expected ODE rhs string or (x, y) => number.');
+}
+
+export function solveOdeRk4(rhs: OdeRhs, options: SolveOdeRk4Options): OdeResult {
+  assertPlainObject(options, 'solveOdeRk4');
+  rejectUnknownKeys(options, ['x0', 'y0', 'xEnd', 'steps', 'signal'], 'solveOdeRk4');
+  checkAborted(options.signal, 'solveOdeRk4');
+  const x0 = validateFinite(options.x0, 'solveOdeRk4', 'x0');
+  const y0 = validateFinite(options.y0, 'solveOdeRk4', 'y0');
+  const xEnd = validateFinite(options.xEnd, 'solveOdeRk4', 'xEnd');
+  const steps = options.steps !== undefined ? Math.max(1, Math.round(validateFinite(options.steps, 'solveOdeRk4', 'steps'))) : 100;
+  enforceLimit(steps, MAX_STEPS, 'solveOdeRk4', 'steps');
+  const f = toOdeFn(rhs, 'solveOdeRk4');
+
+  const h = (xEnd - x0) / steps;
+  const points: Point2D[] = [[x0, y0]];
+  let x = x0;
+  let y = y0;
+
+  for (let i = 0; i < steps; i += 1) {
+    if (i % 500 === 0) checkAborted(options.signal, 'solveOdeRk4');
+    const k1 = f(x, y);
+    const k2 = f(x + 0.5 * h, y + 0.5 * h * k1);
+    const k3 = f(x + 0.5 * h, y + 0.5 * h * k2);
+    const k4 = f(x + h, y + h * k3);
+    y += (h / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+    x = i === steps - 1 ? xEnd : x0 + (i + 1) * h;
+    if (!Number.isFinite(y)) {
+      throw new FastCalcError(
+        FASTCALC_ERROR_CODES.COMPUTATION_FAILED,
+        'solveOdeRk4',
+        `ODE solution diverged at step ${i + 1} (x = ${x}).`,
+      );
+    }
+    points.push([x, y]);
+  }
+
+  return deepFreeze({
+    method: 'rk4',
+    points,
+    finalPoint: points[points.length - 1]!,
+    steps,
+  });
+}
+
+export interface SolveOdeOptions extends SolveOdeRk4Options {
+  readonly method?: 'rk4' | 'euler' | undefined;
+}
+
+export function solveOde(rhs: OdeRhs, options: SolveOdeOptions): OdeResult {
+  assertPlainObject(options, 'solveOde');
+  rejectUnknownKeys(options, ['x0', 'y0', 'xEnd', 'steps', 'method', 'signal'], 'solveOde');
+  const method = options.method ?? 'rk4';
+  if (method === 'rk4') {
+    const { method: _m, ...rest } = options;
+    return solveOdeRk4(rhs, rest);
+  }
+  if (method !== 'euler') {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_OPTION, 'solveOde', `Unsupported ODE method "${String(method)}".`);
+  }
+  checkAborted(options.signal, 'solveOde');
+  const x0 = validateFinite(options.x0, 'solveOde', 'x0');
+  const y0 = validateFinite(options.y0, 'solveOde', 'y0');
+  const xEnd = validateFinite(options.xEnd, 'solveOde', 'xEnd');
+  const steps = options.steps !== undefined ? Math.max(1, Math.round(validateFinite(options.steps, 'solveOde', 'steps'))) : 100;
+  enforceLimit(steps, MAX_STEPS, 'solveOde', 'steps');
+  const f = toOdeFn(rhs, 'solveOde');
+
+  const h = (xEnd - x0) / steps;
+  const points: Point2D[] = [[x0, y0]];
+  let x = x0;
+  let y = y0;
+  for (let i = 0; i < steps; i += 1) {
+    if (i % 500 === 0) checkAborted(options.signal, 'solveOde');
+    y += h * f(x, y);
+    x = i === steps - 1 ? xEnd : x0 + (i + 1) * h;
+    points.push([x, y]);
+  }
+  return deepFreeze({
+    method: 'euler',
+    points,
+    finalPoint: points[points.length - 1]!,
+    steps,
+  });
+}
