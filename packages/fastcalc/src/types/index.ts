@@ -2,7 +2,18 @@
 export type Identifier = string;
 
 /** Supported core entity kinds for fastcalc. */
-export type CoreEntityKind = 'function' | 'piecewise' | 'parametric' | 'polar' | 'implicit' | 'conic' | 'polyline' | 'spline';
+export type CoreEntityKind =
+  | 'function'
+  | 'piecewise'
+  | 'parametric'
+  | 'polar'
+  | 'implicit'
+  | 'conic'
+  | 'polyline'
+  | 'spline'
+  | 'polynomial'
+  | 'interval-set'
+  | 'sequence';
 
 /** Base immutable entity contract shared across all packages. */
 export interface BaseEntity<K extends string = CoreEntityKind> {
@@ -51,22 +62,27 @@ export type ErrorCode =
 
 export type ErrorDetails = Readonly<Record<string, unknown>>;
 
+export type AngleUnit = 'rad' | 'deg';
+
 export interface GlobalSetupOptions {
   readonly locale?: 'vi' | 'en' | undefined;
   readonly theme?: string | undefined;
   readonly tolerance?: number | undefined;
+  readonly angleUnit?: AngleUnit | undefined;
 }
 
 export interface ContextOptions {
   readonly locale?: 'vi' | 'en' | undefined;
   readonly theme?: string | undefined;
   readonly tolerance?: number | undefined;
+  readonly angleUnit?: AngleUnit | undefined;
 }
 
 export interface ContextSettings {
   readonly locale: 'vi' | 'en';
   readonly theme: string;
   readonly tolerance: number;
+  readonly angleUnit: AngleUnit;
 }
 
 /** Standard 10-method Thin Context Store contract. */
@@ -368,3 +384,1028 @@ export interface DelimitedOptions {
   readonly delimiter?: string | undefined;
   readonly includeHeader?: boolean | undefined;
 }
+
+export type NumberSetId = 'N' | 'N*' | 'Z' | 'Q' | 'R' | 'I';
+
+export type NumberInput = number | bigint | string | BigRat;
+
+export interface NumberClassificationResult {
+  readonly kind: 'number-classification';
+  readonly value: number;
+  readonly exact?: string | undefined;
+  readonly inN: boolean;
+  readonly inNStar: boolean;
+  readonly inZ: boolean;
+  readonly inQ: boolean;
+  readonly inR: boolean;
+  readonly isIrrational: boolean;
+  readonly isEven: boolean | null;
+  readonly isOdd: boolean | null;
+  readonly isPrime: boolean | null;
+  readonly isPerfectSquare: boolean | null;
+  readonly sets: readonly NumberSetId[];
+}
+
+export interface SimplifyRadicalOptions {
+  readonly index?: 2 | 3 | undefined;
+  readonly coeff?: NumberInput | undefined;
+}
+
+export interface RadicalResult {
+  readonly kind: 'radical';
+  readonly index: 2 | 3;
+  readonly coeff: BigRat;
+  readonly radicand: bigint;
+  readonly isRational: boolean;
+  readonly exact: string;
+  readonly latex: string;
+  readonly value: number;
+}
+
+export interface RealInterval {
+  readonly start: number;
+  readonly end: number;
+  readonly startOpen: boolean;
+  readonly endOpen: boolean;
+}
+
+export interface RealIntervalInput {
+  readonly start: number;
+  readonly end: number;
+  readonly startOpen?: boolean | undefined;
+  readonly endOpen?: boolean | undefined;
+}
+
+export interface CreateIntervalSetOptions {
+  readonly id?: Identifier | undefined;
+  readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
+  readonly meta?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export interface IntervalSetEntity extends BaseEntity<'interval-set'> {
+  readonly intervals: readonly RealInterval[];
+  readonly isEmpty: boolean;
+  readonly isAllReal: boolean;
+  readonly notation: string;
+  readonly latex: string;
+  readonly contains: (x: number) => boolean;
+}
+
+export type IntervalSetInput = IntervalSetEntity | string | readonly RealIntervalInput[];
+
+export type IntervalOpKind = 'union' | 'intersection' | 'difference' | 'symmetricDifference' | 'complement';
+
+export interface ExactEvalResult {
+  readonly kind: 'exact-eval';
+  readonly value: number | null;
+  readonly exact?: string | undefined;
+  readonly display: string;
+  readonly rat: BigRat | null;
+  readonly isExact: boolean;
+}
+
+export interface SimplifiedExpressionResult {
+  readonly kind: 'simplified-expression';
+  readonly expr: string;
+  readonly latex: string;
+  readonly variables: readonly string[];
+}
+
+export interface CreatePolynomialOptions {
+  readonly id?: Identifier | undefined;
+  readonly variable?: string | undefined;
+  readonly descending?: boolean | undefined;
+  readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
+  readonly meta?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export interface PolynomialEntity extends BaseEntity<'polynomial'> {
+  readonly variable: string;
+  readonly degree: number;
+  readonly isZero: boolean;
+  readonly coefficients: readonly BigRat[];
+  readonly expr: string;
+  readonly latex: string;
+  readonly evaluate: (x: number) => number;
+  readonly evaluateExact: (x: NumberInput) => BigRat;
+}
+
+export type PolynomialInput = PolynomialEntity | readonly NumberInput[] | string;
+
+export interface ComputePolynomialOptions {
+  readonly at?: NumberInput | undefined;
+}
+
+export interface RationalFactor {
+  readonly factor: string;
+  readonly latex: string;
+  readonly root: string;
+  readonly multiplicity: number;
+}
+
+export interface VietaSummary {
+  readonly sumOfRoots: string;
+  readonly productOfRoots: string;
+  readonly elementarySymmetric: readonly string[];
+}
+
+export interface PolynomialAnalysisResult {
+  readonly kind: 'polynomial-analysis';
+  readonly variable: string;
+  readonly degree: number;
+  readonly isZero: boolean;
+  readonly leadingCoeff: string;
+  readonly coefficients: readonly string[];
+  readonly expr: string;
+  readonly latex: string;
+  readonly derivative: PolynomialEntity;
+  readonly antiderivative: PolynomialEntity;
+  readonly rationalRoots: readonly string[];
+  readonly rationalFactors: readonly RationalFactor[];
+  readonly remainderFactor: string | null;
+  readonly vieta: VietaSummary | null;
+  readonly valueAt?: MathValue | undefined;
+}
+
+export type PolynomialOpKind = 'add' | 'sub' | 'mul' | 'div' | 'gcd' | 'compose';
+
+export interface PolynomialOpResult {
+  readonly kind: 'polynomial-op';
+  readonly op: PolynomialOpKind;
+  readonly result?: PolynomialEntity | undefined;
+  readonly quotient?: PolynomialEntity | undefined;
+  readonly remainder?: PolynomialEntity | undefined;
+}
+
+export interface ExactScalar {
+  readonly exact: string;
+  readonly latex: string;
+  readonly value: number;
+  readonly rat: BigRat | null;
+  readonly isExact: boolean;
+}
+
+export type EquationType =
+  | 'constant'
+  | 'linear'
+  | 'quadratic'
+  | 'biquadratic'
+  | 'polynomial'
+  | 'product'
+  | 'rational'
+  | 'absolute'
+  | 'radical'
+  | 'general';
+
+export type EquationSolutionStatus = 'finite' | 'none' | 'infinite';
+
+export interface QuadraticSpec {
+  readonly a: NumberInput;
+  readonly b: NumberInput;
+  readonly c?: NumberInput | undefined;
+  readonly degree?: 1 | 2 | 4 | undefined;
+}
+
+export interface SolveEquationOptions {
+  readonly variable?: string | undefined;
+  readonly range?: readonly [number, number] | undefined;
+  readonly tolerance?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface EquationVietaResult {
+  readonly sumOfRoots: ExactScalar;
+  readonly productOfRoots: ExactScalar;
+  readonly signAnalysis:
+    | 'both-positive'
+    | 'both-negative'
+    | 'opposite-signs'
+    | 'one-zero-one-positive'
+    | 'one-zero-one-negative'
+    | 'both-zero'
+    | 'complex-roots';
+}
+
+export interface EquationSolveResult {
+  readonly kind: 'equation-solution';
+  readonly variable: string;
+  readonly equationType: EquationType;
+  readonly status: EquationSolutionStatus;
+  readonly normalizedExpr: string;
+  readonly latex: string;
+  readonly domain: IntervalSetEntity;
+  readonly excludedValues: readonly ExactScalar[];
+  readonly solutions: readonly ExactScalar[];
+  readonly extraneousRoots: readonly ExactScalar[];
+  readonly solutionSet: IntervalSetEntity;
+  readonly discriminant?: ExactScalar | undefined;
+  readonly vieta?: EquationVietaResult | undefined;
+}
+
+export interface SolveInequalityOptions {
+  readonly variable?: string | undefined;
+  readonly range?: readonly [number, number] | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface InequalitySignSegment {
+  readonly interval: RealInterval;
+  readonly sign: '+' | '-' | '0' | 'undefined';
+  readonly included: boolean;
+}
+
+export interface InequalitySolveResult {
+  readonly kind: 'inequality-solution';
+  readonly variable: string;
+  readonly isSystem: boolean;
+  readonly domain: IntervalSetEntity;
+  readonly solutionSet: IntervalSetEntity;
+  readonly criticalPoints: readonly ExactScalar[];
+  readonly signSegments: readonly InequalitySignSegment[];
+  readonly notation: string;
+  readonly latex: string;
+  readonly contains: (x: number) => boolean;
+}
+
+export interface LinearSystemMatrixSpec {
+  readonly A: readonly (readonly NumberInput[])[];
+  readonly b: readonly NumberInput[];
+  readonly variables?: readonly string[] | undefined;
+}
+
+export interface SolveSystemOptions {
+  readonly variables?: readonly string[] | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export type SystemType =
+  | 'linear-2x2'
+  | 'linear-nxn'
+  | 'substitution'
+  | 'linear-quadratic'
+  | 'symmetric-type-1'
+  | 'symmetric-type-2'
+  | 'homogeneous-deg2';
+
+export interface SystemSolveResult {
+  readonly kind: 'system-solution';
+  readonly systemType: SystemType;
+  readonly variables: readonly string[];
+  readonly status: EquationSolutionStatus;
+  readonly solutions: readonly Readonly<Record<string, ExactScalar>>[];
+  readonly tupleValues: readonly (readonly number[])[];
+  readonly determinants?: Readonly<{
+    D: ExactScalar;
+    Dx: ExactScalar;
+    Dy: ExactScalar;
+  }> | undefined;
+  readonly parametricForm?: readonly string[] | undefined;
+}
+
+export type Coord2DPointInput = readonly [NumberInput, NumberInput];
+
+export interface Coord2DInput {
+  readonly points?: readonly Coord2DPointInput[] | undefined;
+  readonly A?: Coord2DPointInput | undefined;
+  readonly B?: Coord2DPointInput | undefined;
+  readonly C?: Coord2DPointInput | undefined;
+  readonly u?: Coord2DPointInput | undefined;
+  readonly v?: Coord2DPointInput | undefined;
+  readonly ratio?: NumberInput | undefined;
+}
+
+export interface ComputeCoord2DOptions {
+  readonly tolerance?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface Coord2DExactPoint {
+  readonly coords: Point2D;
+  readonly x: ExactScalar;
+  readonly y: ExactScalar;
+}
+
+export interface Coord2DLineSummary {
+  readonly a: ExactScalar;
+  readonly b: ExactScalar;
+  readonly c: ExactScalar;
+  readonly slope: ExactScalar | null;
+  readonly intercept: ExactScalar | null;
+  readonly isVertical: boolean;
+  readonly isHorizontal: boolean;
+  readonly equation: string;
+  readonly latex: string;
+}
+
+export interface Coord2DResult {
+  readonly kind: 'coord-2d';
+  readonly vectorAB?: Readonly<{ x: ExactScalar; y: ExactScalar; coords: Point2D }> | undefined;
+  readonly distance?: ExactScalar | undefined;
+  readonly distanceSquared?: ExactScalar | undefined;
+  readonly midpoint?: Coord2DExactPoint | undefined;
+  readonly divisionPoint?: Coord2DExactPoint | undefined;
+  readonly lineThroughAB?: Coord2DLineSummary | undefined;
+  readonly perpendicularBisector?: Coord2DLineSummary | undefined;
+  readonly centroid?: Coord2DExactPoint | undefined;
+  readonly collinear?: boolean | undefined;
+  readonly triangleArea?: ExactScalar | undefined;
+  readonly trianglePerimeter?: number | undefined;
+  readonly distanceCToLineAB?: ExactScalar | undefined;
+  readonly triangleKind?: 'degenerate' | 'equilateral' | 'right-isosceles' | 'right' | 'isosceles' | 'scalene' | undefined;
+  readonly dotProduct?: ExactScalar | undefined;
+  readonly crossProduct2D?: ExactScalar | undefined;
+  readonly normU?: ExactScalar | undefined;
+  readonly normV?: ExactScalar | undefined;
+  readonly isPerpendicular?: boolean | undefined;
+  readonly isParallel?: boolean | undefined;
+  readonly angleDeg?: number | null | undefined;
+  readonly angleRad?: number | null | undefined;
+}
+
+export interface LineParabolaInput {
+  readonly parabola: string;
+  readonly line: string;
+}
+
+export interface LineParabolaOptions {
+  readonly variable?: string | undefined;
+  readonly param?: string | undefined;
+  readonly vietaCondition?: string | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export type LineParabolaRelation =
+  | 'two-intersections'
+  | 'tangent'
+  | 'disjoint'
+  | 'linear-one'
+  | 'coincident'
+  | 'parametric';
+
+export interface LineParabolaParamTangentCase {
+  readonly paramValue: ExactScalar;
+  readonly point: Coord2DExactPoint;
+}
+
+export interface LineParabolaParamAnalysis {
+  readonly param: string;
+  readonly aCoeffExpr: string;
+  readonly bCoeffExpr: string;
+  readonly cCoeffExpr: string;
+  readonly discriminantExpr: string;
+  readonly discriminantLatex: string;
+  readonly nonDegenerate: IntervalSetEntity;
+  readonly twoIntersections: IntervalSetEntity;
+  readonly tangentValues: readonly ExactScalar[];
+  readonly tangentPoints: readonly LineParabolaParamTangentCase[];
+  readonly disjoint: IntervalSetEntity;
+  readonly vietaSumExpr: string | null;
+  readonly vietaProductExpr: string | null;
+  readonly conditionSatisfied?: IntervalSetEntity | readonly ExactScalar[] | undefined;
+}
+
+export interface LineParabolaResult {
+  readonly kind: 'line-parabola-relation';
+  readonly variable: string;
+  readonly param: string | null;
+  readonly isParametric: boolean;
+  readonly intersectionEquation: string;
+  readonly intersectionLatex: string;
+  readonly relation: LineParabolaRelation;
+  readonly discriminant?: ExactScalar | undefined;
+  readonly intersections: readonly Coord2DExactPoint[];
+  readonly tangentPoint?: Coord2DExactPoint | undefined;
+  readonly vieta?: EquationVietaResult | undefined;
+  readonly parametricAnalysis?: LineParabolaParamAnalysis | undefined;
+}
+
+export interface AlgebraicExtremumOptions {
+  readonly variables?: readonly string[] | undefined;
+  readonly constraints?: readonly string[] | undefined;
+  readonly kind?: 'auto' | 'min' | 'max' | 'both' | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ExtremumBoundResult {
+  readonly kind: 'min' | 'max';
+  readonly value: ExactScalar;
+  readonly attainedAt: readonly Readonly<Record<string, ExactScalar>>[];
+  readonly equalityCondition: string;
+}
+
+export interface AlgebraicExtremumResult {
+  readonly kind: 'algebraic-extremum';
+  readonly expr: string;
+  readonly latex: string;
+  readonly variables: readonly string[];
+  readonly method: 'completing-square' | 'sos-quadratic' | 'rational-delta' | 'am-gm' | 'abs-piecewise' | 'derivative';
+  readonly domain: IntervalSetEntity | null;
+  readonly canonicalForm: string;
+  readonly canonicalLatex: string;
+  readonly min: ExtremumBoundResult | null;
+  readonly max: ExtremumBoundResult | null;
+  readonly unboundedBelow: boolean;
+  readonly unboundedAbove: boolean;
+}
+
+export interface InequalityTemplateSpec {
+  readonly theorem: 'am-gm' | 'cauchy-schwarz' | 'engel';
+  readonly terms?: readonly (string | NumberInput)[] | undefined;
+  readonly weights?: readonly NumberInput[] | undefined;
+  readonly a?: readonly (string | NumberInput)[] | undefined;
+  readonly b?: readonly (string | NumberInput)[] | undefined;
+  readonly numerators?: readonly (string | NumberInput)[] | undefined;
+  readonly denominators?: readonly (string | NumberInput)[] | undefined;
+}
+
+export interface VerifyInequalityOptions {
+  readonly variables?: readonly string[] | undefined;
+  readonly constraints?: readonly string[] | undefined;
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export type InequalityProofMethod =
+  | 'sos'
+  | 'am-gm'
+  | 'cauchy-schwarz'
+  | 'engel'
+  | 'polynomial-interval'
+  | 'counterexample'
+  | 'verified-numeric';
+
+export interface VerifyInequalityResult {
+  readonly kind: 'inequality-verification';
+  readonly holds: boolean;
+  readonly strict: boolean;
+  readonly method: InequalityProofMethod;
+  readonly lhsExpr: string;
+  readonly rhsExpr: string;
+  readonly differenceExpr: string;
+  readonly latex: string;
+  readonly sosDecomposition?: string | undefined;
+  readonly sosLatex?: string | undefined;
+  readonly equalityConditions: readonly string[];
+  readonly counterexample?: Readonly<Record<string, number>> | undefined;
+  readonly counterexampleDiff?: number | undefined;
+  readonly evaluatedBounds?: Readonly<{ lhs: ExactScalar; rhs: ExactScalar }> | undefined;
+}
+
+export type GraphTransformSpec =
+  | Readonly<{ kind: 'absY' }>
+  | Readonly<{ kind: 'absX' }>
+  | Readonly<{ kind: 'reflectX' }>
+  | Readonly<{ kind: 'reflectY' }>
+  | Readonly<{ kind: 'reflectOrigin' }>
+  | Readonly<{ kind: 'translate'; dx?: number | undefined; dy?: number | undefined }>
+  | Readonly<{ kind: 'scale'; kx?: number | undefined; ky?: number | undefined }>
+  | Readonly<{
+      kind: 'affine';
+      xScale?: number | undefined;
+      xShift?: number | undefined;
+      yScale?: number | undefined;
+      yShift?: number | undefined;
+      wrapAbs?: 'none' | 'absY' | 'absX' | undefined;
+    }>;
+
+export type TransformInput =
+  | 'absY'
+  | 'absX'
+  | 'reflectX'
+  | 'reflectY'
+  | 'reflectOrigin'
+  | 'translate'
+  | 'scale'
+  | 'affine'
+  | GraphTransformSpec
+  | readonly (
+      | 'absY'
+      | 'absX'
+      | 'reflectX'
+      | 'reflectY'
+      | 'reflectOrigin'
+      | GraphTransformSpec
+    )[];
+
+export type DomainConditionKind =
+  | 'denominator'
+  | 'even-root'
+  | 'negative-power'
+  | 'logarithm'
+  | 'inverse-trig'
+  | 'trig-asymptote'
+  | 'piecewise';
+
+export interface DomainCondition {
+  readonly kind: DomainConditionKind;
+  readonly targetExpr: string;
+  readonly conditionExpr: string;
+  readonly latex: string;
+}
+
+export interface ComputeRangeOptions {
+  readonly domain?: IntervalSetInput | readonly [number, number] | undefined;
+  readonly variable?: string | undefined;
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export type RangeAnalysisMethod =
+  | 'constant'
+  | 'linear'
+  | 'quadratic'
+  | 'homographic'
+  | 'rational-quadratic'
+  | 'algebraic-composition'
+  | 'trigonometric'
+  | 'piecewise'
+  | 'numeric-limits';
+
+export interface RangeResult {
+  readonly kind: 'range-analysis';
+  readonly isExact: boolean;
+  readonly method: RangeAnalysisMethod;
+  readonly domain: IntervalSetEntity;
+  readonly rangeSet: IntervalSetEntity;
+  readonly notation: string;
+  readonly latex: string;
+  readonly min: ExactScalar | null;
+  readonly max: ExactScalar | null;
+  readonly contains: (y: number) => boolean;
+}
+
+export type QuadraticSignRelation = '> 0' | '>= 0' | '< 0' | '<= 0';
+
+export type QuadraticSignConditionInput =
+  | QuadraticSignRelation
+  | '>'
+  | '>='
+  | '<'
+  | '<='
+  | 'positive'
+  | 'non-negative'
+  | 'negative'
+  | 'non-positive';
+
+export type QuadraticSignTarget =
+  | string
+  | Readonly<{
+      a: string | NumberInput;
+      b: string | NumberInput;
+      c: string | NumberInput;
+    }>;
+
+export interface QuadraticSignConditionOptions {
+  readonly variable?: string | undefined;
+  readonly param?: string | undefined;
+  readonly condition?: QuadraticSignConditionInput | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface QuadraticDegenerateCase {
+  readonly paramValue: ExactScalar;
+  readonly bValue: ExactScalar;
+  readonly cValue: ExactScalar;
+  readonly holdsForAllReal: boolean;
+}
+
+export interface QuadraticSignConditionResult {
+  readonly kind: 'quadratic-sign-condition';
+  readonly variable: string;
+  readonly param: string | null;
+  readonly isParametric: boolean;
+  readonly condition: QuadraticSignRelation;
+  readonly aCoeffExpr: string;
+  readonly bCoeffExpr: string;
+  readonly cCoeffExpr: string;
+  readonly discriminantExpr: string;
+  readonly discriminantLatex: string;
+  readonly reducedDiscriminantExpr: string | null;
+  readonly satisfied: boolean;
+  readonly quadraticCase: IntervalSetEntity;
+  readonly degenerateCases: readonly QuadraticDegenerateCase[];
+  readonly solutionSet: IntervalSetEntity;
+  readonly notation: string;
+  readonly latex: string;
+  readonly contains: (paramVal: number) => boolean;
+}
+
+export type LinearConstraintOp = '<=' | '<' | '>=' | '>' | '=';
+
+export interface LinearHalfPlaneSpec {
+  readonly a: NumberInput;
+  readonly b: NumberInput;
+  readonly op: LinearConstraintOp;
+  readonly c: NumberInput;
+}
+
+export type LinearConstraintInput = string | LinearHalfPlaneSpec;
+
+export interface LinearFeasibleRegionOptions {
+  readonly variables?: readonly [string, string] | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface LinearRecessionRay {
+  readonly dx: ExactScalar;
+  readonly dy: ExactScalar;
+  readonly coords: Point2D;
+}
+
+export interface LinearFeasibleEdge {
+  readonly from: Coord2DExactPoint;
+  readonly to: Coord2DExactPoint;
+  readonly strict: boolean;
+}
+
+export type FeasibleRegionStatus = 'bounded-polygon' | 'unbounded' | 'infeasible';
+
+export interface LinearFeasibleRegionResult {
+  readonly kind: 'linear-feasible-region';
+  readonly variables: readonly [string, string];
+  readonly status: FeasibleRegionStatus;
+  readonly isFeasible: boolean;
+  readonly isBounded: boolean;
+  readonly hasStrictBoundaries: boolean;
+  readonly vertices: readonly Coord2DExactPoint[];
+  readonly edges: readonly LinearFeasibleEdge[];
+  readonly recessionRays: readonly LinearRecessionRay[];
+  readonly area: ExactScalar | null;
+  readonly xBounds: readonly [ExactScalar | null, ExactScalar | null];
+  readonly yBounds: readonly [ExactScalar | null, ExactScalar | null];
+  readonly contains: (x: number, y: number) => boolean;
+}
+
+export type LinearProgramGoal = 'max' | 'min' | 'both';
+
+export type LinearObjectiveInput =
+  | string
+  | Readonly<{
+      a: NumberInput;
+      b: NumberInput;
+      c?: NumberInput | undefined;
+    }>;
+
+export interface LinearProgram2DSpec {
+  readonly objective: LinearObjectiveInput;
+  readonly constraints: readonly LinearConstraintInput[];
+  readonly goal?: LinearProgramGoal | undefined;
+}
+
+export interface LinearProgram2DOptions {
+  readonly variables?: readonly [string, string] | undefined;
+  readonly goal?: LinearProgramGoal | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface LinearVertexEvaluation {
+  readonly point: Coord2DExactPoint;
+  readonly value: ExactScalar;
+}
+
+export interface LinearProgramOptimum {
+  readonly kind: 'max' | 'min';
+  readonly value: ExactScalar;
+  readonly attained: boolean;
+  readonly optimalVertices: readonly Coord2DExactPoint[];
+  readonly hasMultipleOptimalSolutions: boolean;
+}
+
+export type LinearProgramStatus = 'optimal' | 'unbounded' | 'infeasible';
+
+export interface LinearProgram2DResult {
+  readonly kind: 'linear-program-2d';
+  readonly variables: readonly [string, string];
+  readonly objectiveExpr: string;
+  readonly objectiveLatex: string;
+  readonly status: LinearProgramStatus;
+  readonly feasibleRegion: LinearFeasibleRegionResult;
+  readonly vertexEvaluations: readonly LinearVertexEvaluation[];
+  readonly max: LinearProgramOptimum | null;
+  readonly min: LinearProgramOptimum | null;
+  readonly unboundedAbove: boolean;
+  readonly unboundedBelow: boolean;
+}
+
+export type AngleConversionUnit = 'rad' | 'deg' | 'grad';
+
+export interface ConvertAngleDms {
+  readonly sign: 1 | -1;
+  readonly degrees: number;
+  readonly minutes: number;
+  readonly seconds: number;
+  readonly formatted: string;
+}
+
+export interface ConvertAngleTrigValues {
+  readonly sin: ExactScalar;
+  readonly cos: ExactScalar;
+  readonly tan: ExactScalar | null;
+  readonly cot: ExactScalar | null;
+}
+
+export interface ConvertAngleOptions {
+  readonly from?: AngleConversionUnit | undefined;
+  readonly to?: AngleConversionUnit | undefined;
+  readonly normalize?: boolean | undefined;
+}
+
+export interface ConvertAngleResult {
+  readonly kind: 'angle-conversion';
+  readonly from: AngleConversionUnit;
+  readonly to: AngleConversionUnit;
+  readonly value: number;
+  readonly radians: number;
+  readonly degrees: number;
+  readonly gradians: number;
+  readonly normalizedRadians: number;
+  readonly normalizedDegrees: number;
+  readonly piMultiple: ExactScalar | null;
+  readonly exact: string;
+  readonly latex: string;
+  readonly dms: ConvertAngleDms;
+  readonly quadrant:
+    | 1
+    | 2
+    | 3
+    | 4
+    | 'axis-positive-x'
+    | 'axis-positive-y'
+    | 'axis-negative-x'
+    | 'axis-negative-y';
+  readonly trigValues: ConvertAngleTrigValues;
+}
+
+export interface ComputePeriodOptions {
+  readonly variable?: string | undefined;
+  readonly range?: readonly [number, number] | undefined;
+  readonly samples?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface PeriodComponentSummary {
+  readonly termExpr: string;
+  readonly period: number;
+  readonly exact: string;
+}
+
+export interface PeriodResult {
+  readonly kind: 'period-analysis';
+  readonly isPeriodic: boolean;
+  readonly isConstant: boolean;
+  readonly isExact: boolean;
+  readonly period: number | null;
+  readonly piMultiple: BigRat | null;
+  readonly exact: string | null;
+  readonly latex: string | null;
+  readonly componentPeriods: readonly PeriodComponentSummary[];
+}
+
+export type TrigTransformMode =
+  | 'simplify'
+  | 'expand'
+  | 'reduce-power'
+  | 'product-to-sum'
+  | 'sum-to-product'
+  | 'to-sin-cos'
+  | 'evaluate-exact';
+
+export interface TrigTransformOptions {
+  readonly mode?: TrigTransformMode | undefined;
+  readonly variable?: string | undefined;
+  readonly verifyNumeric?: boolean | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface TrigTransformResult {
+  readonly kind: 'trig-transform';
+  readonly mode: TrigTransformMode;
+  readonly expr: string;
+  readonly latex: string;
+  readonly isConstant: boolean;
+  readonly exactValue: ExactScalar | null;
+  readonly appliedRules: readonly string[];
+  readonly verifiedEquivalence: boolean | null;
+}
+
+export type TrigEquationType =
+  | 'basic-sin'
+  | 'basic-cos'
+  | 'basic-tan'
+  | 'basic-cot'
+  | 'matching-trig'
+  | 'linear-sin-cos'
+  | 'polynomial-in-trig'
+  | 'homogeneous-deg2'
+  | 'symmetric-sin-cos'
+  | 'product'
+  | 'rational'
+  | 'constant';
+
+export type TrigEquationStatus = 'solved' | 'no-solution' | 'infinite';
+
+export interface TrigSolutionFamily {
+  readonly baseExpr: string;
+  readonly periodExpr: string;
+  readonly latex: string;
+  readonly expr: string;
+  readonly baseValue: number;
+  readonly periodValue: number;
+  readonly paramSymbol: string;
+  readonly sampleAt: (k: number) => number;
+}
+
+export interface TrigEquationOptions {
+  readonly variable?: string | undefined;
+  readonly param?: string | undefined;
+  readonly range?: readonly [number, number] | undefined;
+  readonly angleUnit?: AngleUnit | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface TrigEquationResult {
+  readonly kind: 'trig-equation-solution';
+  readonly variable: string;
+  readonly equationType: TrigEquationType;
+  readonly status: TrigEquationStatus;
+  readonly normalizedExpr: string;
+  readonly latex: string;
+  readonly angleUnit: AngleUnit;
+  readonly domainConditions: readonly string[];
+  readonly families: readonly TrigSolutionFamily[];
+  readonly extraneousFamilies: readonly TrigSolutionFamily[];
+  readonly rangeSolutions: readonly ExactScalar[];
+  readonly evaluateInRange: (range: readonly [number, number]) => readonly ExactScalar[];
+}
+
+export type SequenceMode = 'explicit' | 'recurrence' | 'arithmetic' | 'geometric';
+
+export type SequenceMonotonicity =
+  | 'strictly-increasing'
+  | 'increasing'
+  | 'strictly-decreasing'
+  | 'decreasing'
+  | 'constant'
+  | 'alternating'
+  | 'non-monotonic';
+
+export type SequenceRecurrenceIndexConvention = 'prev' | 'target';
+
+export interface SequenceRecurrenceSpec {
+  readonly recurrence: string | ((prev: readonly number[], n: number) => number);
+  readonly initial: readonly NumberInput[];
+  readonly prevVars?: readonly string[] | undefined;
+  readonly variable?: string | undefined;
+  readonly indexConvention?: SequenceRecurrenceIndexConvention | undefined;
+}
+
+export type SequenceProgressionSpec =
+  | Readonly<{
+      kind: 'arithmetic';
+      firstTerm: NumberInput;
+      diff: NumberInput;
+    }>
+  | Readonly<{
+      kind: 'geometric';
+      firstTerm: NumberInput;
+      ratio: NumberInput;
+    }>;
+
+export type SequenceSpec =
+  | string
+  | ((n: number) => number)
+  | SequenceRecurrenceSpec
+  | SequenceProgressionSpec;
+
+export interface CreateSequenceOptions {
+  readonly id?: Identifier | undefined;
+  readonly variable?: string | undefined;
+  readonly startIndex?: number | undefined;
+  readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
+  readonly meta?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export interface SequenceEntity extends BaseEntity<'sequence'> {
+  readonly mode: SequenceMode;
+  readonly variable: string;
+  readonly startIndex: number;
+  readonly order: number;
+  readonly expr: string | null;
+  readonly latex: string | null;
+  readonly recurrenceExpr: string | null;
+  readonly generalTermExpr: string | null;
+  readonly generalTermLatex: string | null;
+  readonly initialTerms: readonly ExactScalar[];
+  readonly evaluate: (n: number) => number;
+  readonly term: (n: number) => number;
+  readonly termExact: (n: number) => ExactScalar;
+  readonly terms: (count: number, fromIndex?: number) => readonly number[];
+  readonly termsExact: (count: number, fromIndex?: number) => readonly ExactScalar[];
+  readonly partialSum: (count: number, fromIndex?: number) => number;
+  readonly partialSumExact: (count: number, fromIndex?: number) => ExactScalar;
+}
+
+export type SequenceTarget = SequenceEntity | SequenceSpec;
+
+export interface SequenceAnalysisOptions {
+  readonly variable?: string | undefined;
+  readonly startIndex?: number | undefined;
+  readonly sampleCount?: number | undefined;
+  readonly checkCount?: number | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface SequenceAnalysisResult {
+  readonly kind: 'sequence-analysis';
+  readonly mode: SequenceMode;
+  readonly startIndex: number;
+  readonly order: number;
+  readonly expr: string | null;
+  readonly latex: string | null;
+  readonly closedFormExpr: string | null;
+  readonly closedFormLatex: string | null;
+  readonly firstTerms: readonly ExactScalar[];
+  readonly partialSums: readonly ExactScalar[];
+  readonly firstDifferences: readonly ExactScalar[];
+  readonly consecutiveRatios: readonly (ExactScalar | null)[];
+  readonly monotonicity: SequenceMonotonicity;
+  readonly isIncreasing: boolean;
+  readonly isStrictlyIncreasing: boolean;
+  readonly isDecreasing: boolean;
+  readonly isStrictlyDecreasing: boolean;
+  readonly isMonotonic: boolean;
+  readonly monotonicityProof: 'symbolic' | 'numeric';
+  readonly boundedBelow: boolean;
+  readonly boundedAbove: boolean;
+  readonly isBounded: boolean;
+  readonly lowerBound: ExactScalar | null;
+  readonly upperBound: ExactScalar | null;
+  readonly boundednessProof: 'symbolic' | 'numeric';
+  readonly isArithmetic: boolean;
+  readonly arithmeticDiff: ExactScalar | null;
+  readonly isGeometric: boolean;
+  readonly geometricRatio: ExactScalar | null;
+  readonly convergenceHint:
+    | 'convergent'
+    | 'divergent-pos-inf'
+    | 'divergent-neg-inf'
+    | 'oscillating'
+    | 'unknown';
+}
+
+export type ProgressionType = 'arithmetic' | 'geometric';
+
+export interface ProgressionSpec {
+  readonly type: ProgressionType;
+  readonly firstTerm?: NumberInput | undefined;
+  readonly u1?: NumberInput | undefined;
+  readonly diff?: NumberInput | undefined;
+  readonly d?: NumberInput | undefined;
+  readonly ratio?: NumberInput | undefined;
+  readonly q?: NumberInput | undefined;
+  readonly terms?: readonly (readonly [number, NumberInput])[] | undefined;
+  readonly sumAt?: readonly [number, NumberInput] | undefined;
+  readonly n?: number | undefined;
+  readonly un?: NumberInput | undefined;
+  readonly Sn?: NumberInput | undefined;
+  readonly positiveRatioOnly?: boolean | undefined;
+}
+
+export interface ProgressionOptions {
+  readonly count?: number | undefined;
+  readonly targetN?: number | undefined;
+  readonly startIndex?: number | undefined;
+  readonly positiveRatioOnly?: boolean | undefined;
+  readonly signal?: AbortSignalLike | undefined;
+}
+
+export interface ProgressionBranch {
+  readonly u1: ExactScalar;
+  readonly step: ExactScalar;
+  readonly generalTermExpr: string;
+  readonly generalTermLatex: string;
+  readonly sumFormulaExpr: string;
+  readonly sumFormulaLatex: string;
+  readonly termAtN: ExactScalar | null;
+  readonly sumAtN: ExactScalar | null;
+  readonly firstTerms: readonly ExactScalar[];
+  readonly partialSums: readonly ExactScalar[];
+  readonly isInfiniteConvergent: boolean;
+  readonly infiniteSum: ExactScalar | null;
+  readonly term: (n: number) => number;
+  readonly termExact: (n: number) => ExactScalar;
+  readonly sum: (n: number) => number;
+  readonly sumExact: (n: number) => ExactScalar;
+}
+
+export interface ProgressionResult extends ProgressionBranch {
+  readonly kind: 'progression-solution';
+  readonly type: ProgressionType;
+  readonly startIndex: number;
+  readonly branchCount: number;
+  readonly branches: readonly ProgressionBranch[];
+}
+
+
+
+

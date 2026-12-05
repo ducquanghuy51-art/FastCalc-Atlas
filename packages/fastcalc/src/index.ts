@@ -9,6 +9,52 @@ export { FastCalcContext, createContext, defaultContext } from './core/context.j
 export * from './core/factories.js';
 export * from './compute/index.js';
 export {
+  BigRatMath,
+  classifyNumber,
+  isInNumberSet,
+  evaluateExact,
+  simplifyRadical,
+} from './compute/exact.js';
+export {
+  createIntervalSet,
+  computeIntervalOp,
+} from './compute/intervals.js';
+export {
+  simplifyExpression,
+  expandExpression,
+  formatLatex,
+  createPolynomial,
+  computePolynomial,
+  computePolynomialOp,
+} from './compute/algebra.js';
+export {
+  solveEquation,
+  solveInequality,
+  solveSystem,
+} from './compute/equations.js';
+export {
+  computeCoord2D,
+  computeLineParabola,
+  computeAlgebraicExtremum,
+  verifyInequality,
+} from './compute/elementary.js';
+export {
+  computeQuadraticSignCondition,
+  computeLinearFeasibleRegion,
+  solveLinearProgram2D,
+} from './compute/linear-programming.js';
+export {
+  convertAngle,
+  computePeriod,
+  transformTrig,
+  solveTrigEquation,
+} from './compute/trigonometry.js';
+export {
+  createSequence,
+  computeSequenceAnalysis,
+  computeProgression,
+} from './compute/sequences.js';
+export {
   encodeJson,
   decodeJson,
   exportTable,

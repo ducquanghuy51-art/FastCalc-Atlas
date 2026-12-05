@@ -1,4 +1,4 @@
-// Full 94-symbol Section-6 compliant MWE registry for fastcalc (v2.0.0)
+// Full Section-6 compliant MWE registry for fastcalc (v2.0.0 — 122 runtime symbols)
 // Every public runtime symbol directly imports & invokes itself on a distinct mathematical scenario.
 
 export const FASTCALC_ALL_MWES = {
@@ -142,10 +142,13 @@ return { id: acc.id, atThree: Number(acc.evaluate(3).toFixed(4)) };`,
 const comp = createComposite('sin(x)', 'x^2 + 1', { id: 'sinQuad' });
 return { id: comp.id, atZero: Number(comp.evaluate(0).toFixed(4)) };`,
 
-  createTransform: `import { createTransform } from 'fastcalc';
+  createTransform: `import { createTransform, computeRange } from 'fastcalc';
 
-const absFold = createTransform('x^2 - 4', 'absY', { id: 'absParabola' });
-return { id: absFold.id, atZero: absFold.evaluate(0), atTwo: absFold.evaluate(2) };`,
+const folded = createTransform('x^2', [{ kind: 'translate', dx: 1, dy: -4 }, 'absY'], {
+  id: 'absShiftedParabola',
+});
+const rng = computeRange(folded);
+return { id: folded.id, expr: folded.expr, atOne: folded.evaluate(1), range: rng.notation };`,
 
   derivePiecewiseBranch: `import { createPiecewise, derivePiecewiseBranch } from 'fastcalc';
 
@@ -246,7 +249,7 @@ return {
 
 const invSqrt = createFunction('1 / sqrt(9 - x^2)', { id: 'domInvSqrt' });
 const dom = computeDomain(invSqrt, { range: [-5, 5], samples: 200 });
-return { intervals: dom.intervals, excludedCount: dom.excludedPoints.length };`,
+return { notation: dom.notation, isExact: dom.isExact, intervals: dom.intervals, excludedCount: dom.excludedPoints.length };`,
 
   computeIntegral: `import { createFunction, computeIntegral } from 'fastcalc';
 
@@ -256,12 +259,13 @@ return { value: Number(res.value.toFixed(4)), steps: res.steps };`,
 
   computeInverse: `import { createFunction, computeInverse } from 'fastcalc';
 
-const mono = createFunction('x^3 + x', { id: 'monoCube' });
-const inv = computeInverse(mono, { range: [-2, 2], samples: 100 });
+const homographic = createFunction('(2*x + 1)/(x - 1)', { id: 'homoFn' });
+const inv = computeInverse(homographic);
 return {
-  isMonotonic: inv.isMonotonic,
-  direction: inv.direction,
-  invAtTen: inv.evaluateInverse(10),
+  isOneToOne: inv.isOneToOne,
+  inverseExpr: inv.inverseExpr,
+  inverseDomain: inv.inverseDomain?.notation,
+  invAtFive: inv.evaluateInverse(5),
 };`,
 
   computeKinematics: `import { createParametric, computeKinematics } from 'fastcalc';
@@ -639,4 +643,327 @@ const pw = createPiecewise([
 ], { id: 'pwTbl' });
 const table = buildPiecewiseTable(pw);
 return { kind: table.kind, headers: table.headers, rowCount: table.rows.length };`,
+
+  // === 10. Number Sets, Exact Arithmetic, Expressions & Polynomials (13) ===
+  BigRatMath: `import { BigRatMath } from 'fastcalc';
+
+const a = BigRatMath.parse('1/3');
+const b = BigRatMath.parse('1/6');
+const sum = BigRatMath.add(a, b);
+const p = BigRatMath.pow(BigRatMath.parse('2/3'), -2);
+return { sum: BigRatMath.toString(sum), pow: BigRatMath.toString(p), mixed: BigRatMath.toMixed(p), gcd: BigRatMath.gcd(24n, 36n).toString() };`,
+
+  classifyNumber: `import { classifyNumber } from 'fastcalc';
+
+const seven = classifyNumber(7);
+const root2 = classifyNumber('sqrt(2)');
+return { sevenSets: seven.sets.join(','), isPrime7: seven.isPrime, root2Irrational: root2.isIrrational, root2Sets: root2.sets.join(',') };`,
+
+  isInNumberSet: `import { isInNumberSet } from 'fastcalc';
+
+return {
+  zeroInN: isInNumberSet(0, 'N'),
+  zeroInNStar: isInNumberSet(0, 'N*'),
+  fracInQ: isInNumberSet('-3/4', 'Q'),
+  sqrt2InI: isInNumberSet('sqrt(2)', 'I'),
+};`,
+
+  simplifyRadical: `import { simplifyRadical } from 'fastcalc';
+
+const r2 = simplifyRadical(72);
+const rFrac = simplifyRadical('1/2');
+const r3 = simplifyRadical(-54, { index: 3 });
+return { sqrt72: r2.exact, half: rFrac.latex, cbrtNeg54: r3.exact };`,
+
+  createIntervalSet: `import { createIntervalSet } from 'fastcalc';
+
+const dom = createIntervalSet('R \\\\ {0, 2}');
+return { notation: dom.notation, latex: dom.latex, has1: dom.contains(1), has0: dom.contains(0) };`,
+
+  computeIntervalOp: `import { createIntervalSet, computeIntervalOp } from 'fastcalc';
+
+const a = createIntervalSet('[-2, 3)');
+const b = createIntervalSet('(0, 5]');
+const inter = computeIntervalOp(a, 'intersection', b);
+const diff = computeIntervalOp(a, 'difference', b);
+return { intersection: inter.notation, difference: diff.notation };`,
+
+  evaluateExact: `import { evaluateExact } from 'fastcalc';
+
+const res = evaluateExact('1/3 + 1/6 + (9/4)^(1/2) + cbrt(-8)');
+return { isExact: res.isExact, exact: res.exact, value: res.value };`,
+
+  simplifyExpression: `import { simplifyExpression } from 'fastcalc';
+
+const s = simplifyExpression('1/3*x + 1/6*x + 2*sin(x) + 3*sin(x) - 0*y');
+return { expr: s.expr, latex: s.latex, variables: s.variables };`,
+
+  expandExpression: `import { expandExpression } from 'fastcalc';
+
+const e = expandExpression('(x + y)^2 - (x - y)^2');
+return { expr: e.expr, latex: e.latex, variables: e.variables };`,
+
+  formatLatex: `import { formatLatex } from 'fastcalc';
+
+return {
+  rationalExpr: formatLatex('(x^2 + 1)/sqrt(x)'),
+  trigExpr: formatLatex('2*sin(x) + cos(pi*x)'),
+};`,
+
+  createPolynomial: `import { createPolynomial } from 'fastcalc';
+
+const p = createPolynomial('(x - 1)*(x - 2)*(2*x - 1)', { id: 'p_cubic' });
+return { id: p.id, degree: p.degree, expr: p.expr, latex: p.latex, atHalf: p.evaluate(0.5) };`,
+
+  computePolynomial: `import { createPolynomial, computePolynomial } from 'fastcalc';
+
+const p = createPolynomial('2*x^3 - 7*x^2 + 7*x - 2');
+const info = computePolynomial(p, { at: 3 });
+return {
+  roots: info.rationalRoots.join(', '),
+  derivative: info.derivative.expr,
+  sumOfRoots: info.vieta?.sumOfRoots,
+  atThree: info.valueAt?.exact,
+};`,
+
+  computePolynomialOp: `import { createPolynomial, computePolynomialOp } from 'fastcalc';
+
+const a = createPolynomial('x^3 - 1');
+const b = createPolynomial('x^2 - 1');
+const div = computePolynomialOp(a, 'div', b);
+const gcd = computePolynomialOp(a, 'gcd', b);
+return { quotient: div.quotient?.expr, remainder: div.remainder?.expr, gcd: gcd.result?.expr };`,
+
+  computeRange: `import { computeRange } from 'fastcalc';
+
+const rat = computeRange('(x^2 + x + 1)/(x^2 + 1)');
+const trig = computeRange('3*sin(2*x) - 4*cos(2*x) + 1');
+return {
+  ratNotation: rat.notation,
+  ratMin: rat.min?.exact,
+  ratMax: rat.max?.exact,
+  trigRange: trig.notation,
+};`,
+
+  // === 11. Equations, Inequalities & Systems of Equations (THCS) (3) ===
+  solveEquation: `import { solveEquation } from 'fastcalc';
+
+const quad = solveEquation('x^2 - 2*x - 1 = 0');
+const rad = solveEquation('sqrt(x + 2) = x');
+const rat = solveEquation('1/(x - 1) + 2/(x + 1) = 3/(x^2 - 1)');
+return {
+  quadRoots: quad.solutions.map((s) => s.exact),
+  vietaSum: quad.vieta?.sumOfRoots.exact,
+  radValid: rad.solutions.map((s) => s.exact),
+  radExtraneous: rad.extraneousRoots.map((s) => s.exact),
+  ratValid: rat.solutions.map((s) => s.exact),
+};`,
+
+  solveInequality: `import { solveInequality } from 'fastcalc';
+
+const ratIneq = solveInequality('(x + 1)/(x - 2) >= 0');
+const sysIneq = solveInequality(['2*x - 1 > 0', 'x^2 - 9 <= 0']);
+const radIneq = solveInequality('sqrt(x + 2) >= x');
+return {
+  rationalNotation: ratIneq.notation,
+  systemNotation: sysIneq.notation,
+  radicalNotation: radIneq.notation,
+  hasTwoInRad: radIneq.contains(2),
+};`,
+
+  solveSystem: `import { solveSystem } from 'fastcalc';
+
+const linear = solveSystem(['2*x + y = 5', 'x - y = 1']);
+const sym1 = solveSystem(['x + y = 5', 'x^2 + y^2 = 13']);
+const sym2 = solveSystem(['x^2 = 2*x + y', 'y^2 = 2*y + x']);
+return {
+  linearSol: linear.solutions[0],
+  cramerD: linear.determinants?.D.exact,
+  sym1Pairs: sym1.tupleValues,
+  sym2Count: sym2.solutions.length,
+};`,
+
+  // === 12. THCS Functions & Graphs + Elementary Inequalities (4) ===
+  computeCoord2D: `import { computeCoord2D } from 'fastcalc';
+
+const seg = computeCoord2D({ A: [1, 2], B: [5, 8], C: [3, 1] });
+const vec = computeCoord2D({ u: [2, 3], v: [-3, 2] });
+return {
+  distanceAB: seg.distance?.exact,
+  midpoint: [seg.midpoint?.x.exact, seg.midpoint?.y.exact],
+  centroid: [seg.centroid?.x.exact, seg.centroid?.y.exact],
+  triangleArea: seg.triangleArea?.exact,
+  isPerp: vec.isPerpendicular,
+};`,
+
+  computeLineParabola: `import { computeLineParabola } from 'fastcalc';
+
+const exact = computeLineParabola({ parabola: 'y = x^2', line: 'y = 2*x + 3' });
+const param = computeLineParabola(
+  { parabola: 'y = x^2', line: 'y = 2*x + m' },
+  { vietaCondition: 'x1^2 + x2^2 = 10' },
+);
+return {
+  relation: exact.relation,
+  intersections: exact.intersections.map((p) => [p.x.exact, p.y.exact]),
+  twoIntersectionsM: param.parametricAnalysis?.twoIntersections.notation,
+  tangentM: param.parametricAnalysis?.tangentValues.map((v) => v.exact),
+  conditionM: param.parametricAnalysis?.conditionSatisfied,
+};`,
+
+  computeAlgebraicExtremum: `import { computeAlgebraicExtremum } from 'fastcalc';
+
+const mv = computeAlgebraicExtremum('x^2 + 2*y^2 - 2*x*y - 2*x - 4*y + 15');
+const rat = computeAlgebraicExtremum('(x^2 + x + 1)/(x^2 + 1)');
+const amgm = computeAlgebraicExtremum('x + 4/x', { constraints: ['x > 0'] });
+return {
+  sosForm: mv.canonicalForm,
+  mvMin: mv.min?.value.exact,
+  ratMin: rat.min?.value.exact,
+  ratMax: rat.max?.value.exact,
+  amgmMin: amgm.min?.value.exact,
+};`,
+
+  verifyInequality: `import { verifyInequality } from 'fastcalc';
+
+const sos = verifyInequality('a^2 + b^2 + c^2 >= a*b + b*c + c*a');
+const nesbitt = verifyInequality('a/(b + c) + b/(c + a) + c/(a + b) >= 3/2', {
+  constraints: ['a > 0', 'b > 0', 'c > 0'],
+});
+const amgm = verifyInequality({ theorem: 'am-gm', terms: [2, 8] });
+return {
+  sosHolds: sos.holds,
+  sosProof: sos.sosDecomposition,
+  nesbittMethod: nesbitt.method,
+  amgmBounds: amgm.evaluatedBounds,
+};`,
+
+  // === 13. Grade 10 Quadratic Sign Conditions & 2D Linear Programming (3) ===
+  computeQuadraticSignCondition: `import { computeQuadraticSignCondition } from 'fastcalc';
+
+const paramSign = computeQuadraticSignCondition('(m - 1)*x^2 + 2*(m - 1)*x + 3 > 0');
+const nonParam = computeQuadraticSignCondition('x^2 + x + 1 > 0');
+return {
+  discriminant: paramSign.discriminantExpr,
+  quadraticBranch: paramSign.quadraticCase.notation,
+  solution: paramSign.notation,
+  degenerateM1Holds: paramSign.degenerateCases[0]?.holdsForAllReal,
+  nonParamSatisfied: nonParam.satisfied,
+};`,
+
+  computeLinearFeasibleRegion: `import { computeLinearFeasibleRegion } from 'fastcalc';
+
+const region = computeLinearFeasibleRegion(['x + 2*y <= 8', '2*x + y <= 10', 'x >= 0', 'y >= 0']);
+return {
+  status: region.status,
+  vertices: region.vertices.map((v) => v.coords),
+  area: region.area?.exact,
+  containsInterior: region.contains(2, 2),
+  containsOutside: region.contains(5, 1),
+};`,
+
+  solveLinearProgram2D: `import { solveLinearProgram2D } from 'fastcalc';
+
+const lp = solveLinearProgram2D({
+  objective: 'F = 3*x + 2*y',
+  constraints: ['x + 2*y <= 8', '2*x + y <= 10', 'x >= 0', 'y >= 0'],
+});
+return {
+  status: lp.status,
+  maxValue: lp.max?.value.exact,
+  maxAt: lp.max?.optimalVertices.map((v) => v.coords),
+  minValue: lp.min?.value.exact,
+  vertexCount: lp.vertexEvaluations.length,
+};`,
+
+  // === 14. Grade 10-11 Trigonometry & Trigonometric Functions (4) ===
+  convertAngle: `import { convertAngle } from 'fastcalc';
+
+const rad = convertAngle('135°');
+const deg = convertAngle('3*pi/4', { to: 'deg' });
+return {
+  radExact: rad.exact,
+  degExact: deg.exact,
+  quadrant: rad.quadrant,
+  sin135: rad.trigValues.sin.exact,
+  cos135: rad.trigValues.cos.exact,
+  dms: rad.dms.formatted,
+};`,
+
+  computePeriod: `import { computePeriod } from 'fastcalc';
+
+const sum = computePeriod('sin(2*x) + cos(3*x)');
+const pow4 = computePeriod('sin(x)^4 + cos(x)^4');
+const linear = computePeriod('x + sin(x)');
+return {
+  sumPeriodExact: sum.exact,
+  pow4PeriodExact: pow4.exact,
+  components: sum.componentPeriods.map((c) => c.exact),
+  linearPeriodic: linear.isPeriodic,
+};`,
+
+  transformTrig: `import { transformTrig } from 'fastcalc';
+
+const simplified = transformTrig('(sin(x) + cos(x))^2 - sin(2*x)');
+const reduced = transformTrig('sin(x)^2', { mode: 'reduce-power' });
+const sumProd = transformTrig('sin(3*x) + sin(x)', { mode: 'sum-to-product' });
+const prodSum = transformTrig('sin(3*x)*cos(x)', { mode: 'product-to-sum' });
+return {
+  simplified: simplified.expr,
+  reduced: reduced.expr,
+  sumToProduct: sumProd.expr,
+  productToSum: prodSum.expr,
+  verified: simplified.verifiedEquivalence,
+};`,
+
+  solveTrigEquation: `import { solveTrigEquation } from 'fastcalc';
+
+const basic = solveTrigEquation('sin(2*x - pi/6) = sqrt(3)/2', { range: [0, Math.PI] });
+const classic = solveTrigEquation('sin(x) + sqrt(3)*cos(x) = 1');
+const homo = solveTrigEquation('sin(x)^2 - 3*sin(x)*cos(x) + 2*cos(x)^2 = 0');
+return {
+  basicType: basic.equationType,
+  basicFamilies: basic.families.map((f) => f.expr),
+  rangeRoots: basic.rangeSolutions.map((r) => r.exact),
+  classicFamilies: classic.families.map((f) => f.expr),
+  homoFamilies: homo.families.map((f) => f.expr),
+};`,
+
+  // === 15. Grade 11 Sequences, Arithmetic & Geometric Progressions (3) ===
+  createSequence: `import { createSequence } from 'fastcalc';
+
+const ratSeq = createSequence('(2*n + 1)/(n + 1)');
+const fibSeq = createSequence({ recurrence: 'u1 + u2', initial: [1, 1] });
+return {
+  ratTermsExact: ratSeq.termsExact(4).map((t) => t.exact),
+  ratSum3Exact: ratSeq.partialSumExact(3).exact,
+  fibTerms: fibSeq.terms(7),
+  fibClosedForm: fibSeq.generalTermExpr,
+};`,
+
+  computeSequenceAnalysis: `import { computeSequenceAnalysis } from 'fastcalc';
+
+const rational = computeSequenceAnalysis('(2*n + 1)/(n + 1)');
+const ap = computeSequenceAnalysis('3*n - 2');
+return {
+  rationalMono: rational.monotonicity,
+  rationalProof: rational.monotonicityProof,
+  rationalBounds: [rational.lowerBound?.exact, rational.upperBound?.exact],
+  rationalBounded: rational.isBounded,
+  apDetected: ap.isArithmetic,
+  apDiff: ap.arithmeticDiff?.exact,
+};`,
+
+  computeProgression: `import { computeProgression } from 'fastcalc';
+
+const apInv = computeProgression({ type: 'arithmetic', terms: [[3, 7], [7, 19]], n: 10 });
+const gpInv = computeProgression({ type: 'geometric', terms: [[2, 6], [4, 54]], n: 5 });
+const infGp = computeProgression({ type: 'geometric', u1: '3/2', q: '1/3' });
+return {
+  apU1: apInv.u1.exact,
+  apDiff: apInv.step.exact,
+  apSum10: apInv.sumAtN?.exact,
+  gpBranches: gpInv.branches.map((b) => ({ u1: b.u1.exact, q: b.step.exact, s5: b.sumAtN?.exact })),
+  infSum: infGp.infiniteSum?.exact,
+};`,
 };

@@ -4,7 +4,7 @@ import { deepFreeze } from '../utils/freeze.js';
 
 export const EPSILON = 1e-12;
 
-function gcdBigInt(a: bigint, b: bigint): bigint {
+export function gcdBigInt(a: bigint, b: bigint): bigint {
   let x = a < 0n ? -a : a;
   let y = b < 0n ? -b : b;
   while (y !== 0n) {
@@ -13,6 +13,13 @@ function gcdBigInt(a: bigint, b: bigint): bigint {
     y = t;
   }
   return x === 0n ? 1n : x;
+}
+
+export function lcmBigInt(a: bigint, b: bigint): bigint {
+  const x = a < 0n ? -a : a;
+  const y = b < 0n ? -b : b;
+  if (x === 0n || y === 0n) return 0n;
+  return (x / gcdBigInt(x, y)) * y;
 }
 
 export function ratNormalize(num: bigint, den: bigint): BigRat {
@@ -24,9 +31,44 @@ export function ratNormalize(num: bigint, den: bigint): BigRat {
       { reason: 'division-by-zero' },
     );
   }
+  if (num === 0n) {
+    return Object.freeze({ num: 0n, den: 1n });
+  }
   const sign = den < 0n ? -1n : 1n;
   const g = gcdBigInt(num, den);
   return Object.freeze({ num: (num * sign) / g, den: (den * sign) / g });
+}
+
+function parseDecimalOrSci(s: string): BigRat {
+  const match = s.match(/^([+-]?)(\d+)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/) ??
+    s.match(/^([+-]?)\.(\d+)(?:[eE]([+-]?\d+))?$/);
+  if (!match) {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.PARSE_ERROR, 'ratParse', `Invalid rational literal "${s}".`);
+  }
+  let signStr = '';
+  let intPart = '0';
+  let fracPart = '';
+  let expVal = 0;
+  if (s.match(/^([+-]?)\.(\d+)/)) {
+    signStr = match[1] ?? '';
+    fracPart = match[2] ?? '';
+    expVal = match[3] ? Number(match[3]) : 0;
+  } else {
+    signStr = match[1] ?? '';
+    intPart = match[2] ?? '0';
+    fracPart = match[3] ?? '';
+    expVal = match[4] ? Number(match[4]) : 0;
+  }
+  if (!Number.isSafeInteger(expVal) || Math.abs(expVal) > 1000) {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.LIMIT_EXCEEDED, 'ratParse', `Exponent out of bounds in "${s}".`);
+  }
+  const sign = signStr === '-' ? -1n : 1n;
+  const digits = BigInt(`${intPart}${fracPart}`);
+  const totalShift = expVal - fracPart.length;
+  if (totalShift >= 0) {
+    return ratNormalize(sign * digits * 10n ** BigInt(totalShift), 1n);
+  }
+  return ratNormalize(sign * digits, 10n ** BigInt(-totalShift));
 }
 
 export function ratParse(input: string | number | bigint | BigRat): BigRat {
@@ -41,29 +83,25 @@ export function ratParse(input: string | number | bigint | BigRat): BigRat {
       );
     }
     if (Number.isSafeInteger(input)) return ratNormalize(BigInt(input), 1n);
-    const str = input.toString();
-    return ratParse(str);
+    return ratParse(input.toString());
   }
   if (typeof input === 'object' && input !== null && 'num' in input && 'den' in input) {
     return ratNormalize(input.num, input.den);
   }
   const s = String(input).trim();
+  if (s.length === 0) {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.PARSE_ERROR, 'ratParse', 'Rational string cannot be empty.');
+  }
   if (s.includes('/')) {
     const parts = s.split('/');
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
       throw new FastCalcError(FASTCALC_ERROR_CODES.PARSE_ERROR, 'ratParse', `Invalid fraction "${s}".`);
     }
-    return ratNormalize(BigInt(parts[0].trim()), BigInt(parts[1].trim()));
+    const numRat = parseDecimalOrSci(parts[0].trim());
+    const denRat = parseDecimalOrSci(parts[1].trim());
+    return ratDiv(numRat, denRat);
   }
-  if (s.includes('.')) {
-    const [intPart = '0', fracPart = ''] = s.split('.');
-    const sign = intPart.startsWith('-') ? -1n : 1n;
-    const absInt = intPart.replace(/^[+-]/, '') || '0';
-    const den = 10n ** BigInt(fracPart.length);
-    const num = sign * (BigInt(absInt) * den + BigInt(fracPart || '0'));
-    return ratNormalize(num, den);
-  }
-  return ratNormalize(BigInt(s), 1n);
+  return parseDecimalOrSci(s);
 }
 
 export function ratAdd(a: BigRat, b: BigRat): BigRat {
@@ -90,6 +128,59 @@ export function ratDiv(a: BigRat, b: BigRat): BigRat {
   return ratNormalize(a.num * b.den, a.den * b.num);
 }
 
+export function ratPow(base: BigRat, exp: number | bigint): BigRat {
+  let e: bigint;
+  if (typeof exp === 'bigint') {
+    e = exp;
+  } else {
+    if (!Number.isSafeInteger(exp)) {
+      throw new FastCalcError(
+        FASTCALC_ERROR_CODES.INVALID_INPUT,
+        'ratPow',
+        'Exponent must be a safe integer.',
+        { exp },
+      );
+    }
+    e = BigInt(exp);
+  }
+  if (e < -1000n || e > 1000n) {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.LIMIT_EXCEEDED,
+      'ratPow',
+      `Exponent (${e}) exceeds exact rational power limit [-1000, 1000].`,
+    );
+  }
+  if (e === 0n) {
+    return Object.freeze({ num: 1n, den: 1n });
+  }
+  const n = ratNormalize(base.num, base.den);
+  if (e < 0n) {
+    if (n.num === 0n) {
+      throw new FastCalcError(
+        FASTCALC_ERROR_CODES.COMPUTATION_FAILED,
+        'ratPow',
+        'Zero cannot be raised to a negative power.',
+        { reason: 'division-by-zero' },
+      );
+    }
+    const pos = -e;
+    return ratNormalize(n.den ** pos, n.num ** pos);
+  }
+  return ratNormalize(n.num ** e, n.den ** e);
+}
+
+export function ratAbs(a: BigRat): BigRat {
+  return ratNormalize(a.num < 0n ? -a.num : a.num, a.den);
+}
+
+export function ratNeg(a: BigRat): BigRat {
+  return ratNormalize(-a.num, a.den);
+}
+
+export function ratEquals(a: BigRat, b: BigRat): boolean {
+  return a.num * b.den === b.num * a.den;
+}
+
 export function ratCompare(a: BigRat, b: BigRat): -1 | 0 | 1 {
   const lhs = a.num * b.den;
   const rhs = b.num * a.den;
@@ -103,7 +194,18 @@ export function ratToNumber(r: BigRat): number {
 }
 
 export function ratToString(r: BigRat): string {
-  return r.den === 1n ? r.num.toString() : `${r.num.toString()}/${r.den.toString()}`;
+  const n = ratNormalize(r.num, r.den);
+  return n.den === 1n ? n.num.toString() : `${n.num.toString()}/${n.den.toString()}`;
+}
+
+export function ratToMixed(r: BigRat): string {
+  const n = ratNormalize(r.num, r.den);
+  if (n.den === 1n) return n.num.toString();
+  const absNum = n.num < 0n ? -n.num : n.num;
+  if (absNum < n.den) return ratToString(n);
+  const whole = n.num / n.den;
+  const rem = absNum % n.den;
+  return rem === 0n ? whole.toString() : `${whole.toString()} ${rem.toString()}/${n.den.toString()}`;
 }
 
 /** Compensated Neumaier-Kahan summation for IEEE-754 stability. */

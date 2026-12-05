@@ -30,16 +30,26 @@ const FUNCTIONS: Readonly<Record<string, (x: number) => number>> = {
   sin: Math.sin,
   cos: Math.cos,
   tan: Math.tan,
+  cot: (x: number) => 1 / Math.tan(x),
+  sec: (x: number) => 1 / Math.cos(x),
+  csc: (x: number) => 1 / Math.sin(x),
   asin: Math.asin,
   acos: Math.acos,
   atan: Math.atan,
+  arccot: (x: number) => Math.PI / 2 - Math.atan(x),
+  acot: (x: number) => Math.PI / 2 - Math.atan(x),
   exp: Math.exp,
   ln: Math.log,
   log: Math.log10,
+  log2: Math.log2,
   sqrt: Math.sqrt,
+  cbrt: Math.cbrt,
   abs: Math.abs,
   floor: Math.floor,
   ceil: Math.ceil,
+  round: Math.round,
+  trunc: Math.trunc,
+  frac: (x: number) => x - Math.floor(x),
   sign: Math.sign,
 };
 
@@ -344,10 +354,14 @@ export function parseExpression(expr: string): ExprNode {
   return deepFreeze(ast);
 }
 
-/** Evaluate a parsed AST with the given variable/parameter bindings. */
+const FORWARD_TRIG_FUNCTIONS = new Set(['sin', 'cos', 'tan', 'cot', 'sec', 'csc']);
+const INVERSE_TRIG_FUNCTIONS = new Set(['asin', 'acos', 'atan', 'arccot', 'acot']);
+
+/** Evaluate a parsed AST with the given variable/parameter bindings and angle unit. */
 export function evaluateAst(
   node: ExprNode,
   vars: Readonly<Record<string, number>> = {},
+  angleUnit: 'rad' | 'deg' = 'rad',
 ): number {
   switch (node.kind) {
     case 'number':
@@ -369,12 +383,12 @@ export function evaluateAst(
       );
     }
     case 'unary': {
-      const v = evaluateAst(node.arg, vars);
+      const v = evaluateAst(node.arg, vars, angleUnit);
       return node.op === '-' ? -v : v;
     }
     case 'binary': {
-      const l = evaluateAst(node.left, vars);
-      const r = evaluateAst(node.right, vars);
+      const l = evaluateAst(node.left, vars, angleUnit);
+      const r = evaluateAst(node.right, vars, angleUnit);
       switch (node.op) {
         case '+':
           return l + r;
@@ -398,7 +412,16 @@ export function evaluateAst(
           { functionName: node.name },
         );
       }
-      return fn(evaluateAst(node.arg, vars));
+      const argVal = evaluateAst(node.arg, vars, angleUnit);
+      if (angleUnit === 'deg') {
+        if (FORWARD_TRIG_FUNCTIONS.has(node.name)) {
+          return fn((argVal * Math.PI) / 180);
+        }
+        if (INVERSE_TRIG_FUNCTIONS.has(node.name)) {
+          return (fn(argVal) * 180) / Math.PI;
+        }
+      }
+      return fn(argVal);
     }
   }
 }
@@ -406,9 +429,10 @@ export function evaluateAst(
 /** Compile a math expression string into a reusable evaluator function. */
 export function compileExpression(
   expr: string,
+  angleUnit: 'rad' | 'deg' = 'rad',
 ): (vars?: Readonly<Record<string, number>>) => number {
   const ast = parseExpression(expr);
-  return (vars: Readonly<Record<string, number>> = {}) => evaluateAst(ast, vars);
+  return (vars: Readonly<Record<string, number>> = {}) => evaluateAst(ast, vars, angleUnit);
 }
 
 /** Extract all non-constant identifier names referenced in an AST. */

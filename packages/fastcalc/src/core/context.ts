@@ -17,7 +17,19 @@ import {
 } from '../internal/validation/index.js';
 import { getGlobalSetup } from './config.js';
 
-const ALLOWED_KINDS: readonly CoreEntityKind[] = Object.freeze(["function","piecewise","parametric","polar","implicit","conic","polyline","spline"]);
+const ALLOWED_KINDS: readonly CoreEntityKind[] = Object.freeze([
+  'function',
+  'piecewise',
+  'parametric',
+  'polar',
+  'implicit',
+  'conic',
+  'polyline',
+  'spline',
+  'polynomial',
+  'interval-set',
+  'sequence',
+]);
 
 /**
  * Standard 10-method Thin Context Store for fastcalc.
@@ -30,8 +42,12 @@ export class FastCalcContext<T extends BaseEntity<CoreEntityKind> = BaseEntity<C
 
   constructor(options: ContextOptions = {}) {
     assertPlainObject(options, 'FastCalcContext');
-    rejectUnknownKeys(options as Record<string, unknown>, ['locale', 'theme', 'tolerance'], 'FastCalcContext');
+    rejectUnknownKeys(options as Record<string, unknown>, ['locale', 'theme', 'tolerance', 'angleUnit'], 'FastCalcContext');
     const base = getGlobalSetup();
+    const angleUnit = options.angleUnit ?? base.angleUnit;
+    if (angleUnit !== 'rad' && angleUnit !== 'deg') {
+      throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'FastCalcContext', `Unsupported angleUnit "${String(angleUnit)}". Expected "rad" or "deg".`);
+    }
     this.#settings = deepFreeze({
       locale: options.locale ?? base.locale,
       theme: options.theme ?? base.theme,
@@ -39,6 +55,7 @@ export class FastCalcContext<T extends BaseEntity<CoreEntityKind> = BaseEntity<C
         options.tolerance !== undefined
           ? validateFinite(options.tolerance, 'FastCalcContext', 'tolerance')
           : base.tolerance,
+      angleUnit,
     });
   }
 
@@ -88,7 +105,7 @@ export class FastCalcContext<T extends BaseEntity<CoreEntityKind> = BaseEntity<C
 
   configure(options: ContextOptions): ContextSettings {
     assertPlainObject(options, 'FastCalcContext.configure');
-    rejectUnknownKeys(options as Record<string, unknown>, ['locale', 'theme', 'tolerance'], 'FastCalcContext.configure');
+    rejectUnknownKeys(options as Record<string, unknown>, ['locale', 'theme', 'tolerance', 'angleUnit'], 'FastCalcContext.configure');
     const locale = options.locale ?? this.#settings.locale;
     if (locale !== 'vi' && locale !== 'en') {
       throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'FastCalcContext.configure', `Unsupported locale "${String(locale)}".`);
@@ -98,7 +115,11 @@ export class FastCalcContext<T extends BaseEntity<CoreEntityKind> = BaseEntity<C
       options.tolerance !== undefined
         ? validateFinite(options.tolerance, 'FastCalcContext.configure', 'tolerance')
         : this.#settings.tolerance;
-    this.#settings = deepFreeze({ locale, theme, tolerance });
+    const angleUnit = options.angleUnit ?? this.#settings.angleUnit;
+    if (angleUnit !== 'rad' && angleUnit !== 'deg') {
+      throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'FastCalcContext.configure', `Unsupported angleUnit "${String(angleUnit)}". Expected "rad" or "deg".`);
+    }
+    this.#settings = deepFreeze({ locale, theme, tolerance, angleUnit });
     return this.#settings;
   }
 

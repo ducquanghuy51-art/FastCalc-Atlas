@@ -3,6 +3,7 @@ import {
   compileExpression,
   extractVariables,
   parseExpression,
+  type ExprNode,
 } from '../internal/parser/index.js';
 import { deepFreeze } from '../internal/utils/freeze.js';
 import {
@@ -12,7 +13,17 @@ import {
   validateId,
   validateRange,
 } from '../internal/validation/index.js';
-import type { BaseEntity, ContextStore, CoreEntityKind, Identifier, Point2D } from '../types/index.js';
+import type {
+  AngleUnit,
+  BaseEntity,
+  ContextStore,
+  CoreEntityKind,
+  GraphTransformSpec,
+  Identifier,
+  Point2D,
+  TransformInput,
+} from '../types/index.js';
+import { getGlobalSetup } from './config.js';
 import { defaultContext } from './context.js';
 
 let autoIdCounter = 0;
@@ -54,6 +65,7 @@ function toEvaluator(
   varName: string,
   baseParams: Readonly<Record<string, number>>,
   operation: string,
+  angleUnit: AngleUnit = 'rad',
 ): { readonly expr: string | undefined; readonly fn: ScalarFn } {
   if (typeof exprOrFn === 'function') {
     return {
@@ -63,7 +75,7 @@ function toEvaluator(
     };
   }
   if (typeof exprOrFn === 'string') {
-    const compiled = compileExpression(exprOrFn);
+    const compiled = compileExpression(exprOrFn, angleUnit);
     return {
       expr: exprOrFn.trim(),
       fn: (x: number, overrideParams?: Readonly<Record<string, number>>) =>
@@ -158,6 +170,7 @@ export interface CreateFunctionOptions {
   readonly variable?: string | undefined;
   readonly params?: Readonly<Record<string, number>> | undefined;
   readonly domain?: readonly [number, number] | undefined;
+  readonly angleUnit?: AngleUnit | undefined;
   readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
   readonly meta?: Readonly<Record<string, unknown>> | undefined;
 }
@@ -169,15 +182,25 @@ export function createFunction(
   assertPlainObject(options, 'createFunction');
   rejectUnknownKeys(
     options,
-    ['id', 'variable', 'params', 'domain', 'context', 'meta'],
+    ['id', 'variable', 'params', 'domain', 'angleUnit', 'context', 'meta'],
     'createFunction',
   );
   const id = options.id !== undefined ? validateId(options.id, 'createFunction') : nextAutoId('fn');
   const variable = options.variable ?? 'x';
   const params = validateParamsMap(options.params, 'createFunction');
   const domain = options.domain !== undefined ? validateRange(options.domain, 'createFunction') : undefined;
-  const { expr, fn } = toEvaluator(exprOrFn, variable, params, 'createFunction');
   const ctx = options.context ?? defaultContext;
+  const angleUnit =
+    options.angleUnit ??
+    (options.context ? options.context.getSettings().angleUnit : getGlobalSetup().angleUnit);
+  if (angleUnit !== 'rad' && angleUnit !== 'deg') {
+    throw new FastCalcError(
+      FASTCALC_ERROR_CODES.INVALID_OPTION,
+      'createFunction',
+      `Unsupported angleUnit "${String(angleUnit)}". Expected "rad" or "deg".`,
+    );
+  }
+  const { expr, fn } = toEvaluator(exprOrFn, variable, params, 'createFunction', angleUnit);
 
   const entity: FunctionEntity = {
     kind: 'function',
@@ -624,20 +647,161 @@ export function createSpline(
 // 2b: Derived Function Factories (4)
 // ============================================================================
 
+function nodePrec(node: ExprNode): number {
+  switch (node.kind) {
+    case 'number':
+    case 'ident':
+    case 'call':
+      return 5;
+    case 'binary':
+      if (node.op === '^') return 4;
+      if (node.op === '*' || node.op === '/') return 2;
+      return 1;
+    case 'unary':
+      return 3;
+  }
+}
+
+function formatFactoryAst(node: ExprNode): string {
+  switch (node.kind) {
+    case 'number': {
+      const v = Object.is(node.value, -0) ? 0 : node.value;
+      return String(v);
+    }
+    case 'ident':
+      return node.name;
+    case 'unary': {
+      if (node.op === '+') return formatFactoryAst(node.arg);
+      const inner = formatFactoryAst(node.arg);
+      const p = nodePrec(node.arg);
+      return p < 3 || (node.arg.kind === 'binary' && node.arg.op === '^')
+        ? `-${inner}`
+        : `-(${inner})`;
+    }
+    case 'call':
+      return `${node.name}(${formatFactoryAst(node.arg)})`;
+    case 'binary': {
+      const pSelf = nodePrec(node);
+      const lStr = formatFactoryAst(node.left);
+      const rStr = formatFactoryAst(node.right);
+      const pLeft = nodePrec(node.left);
+      const pRight = nodePrec(node.right);
+      const leftNeedParen =
+        pLeft < pSelf ||
+        (node.op === '^' && (node.left.kind === 'unary' || (node.left.kind === 'number' && node.left.value < 0)));
+      const rightNeedParen =
+        pRight < pSelf ||
+        (pRight === pSelf && (node.op === '-' || node.op === '/')) ||
+        (node.op === '^' && node.right.kind === 'unary') ||
+        (node.right.kind === 'number' && node.right.value < 0);
+      const leftOut = leftNeedParen ? `(${lStr})` : lStr;
+      const rightOut = rightNeedParen ? `(${rStr})` : rStr;
+      if (node.op === '+' || node.op === '-') {
+        return `${leftOut} ${node.op} ${rightOut}`;
+      }
+      return `${leftOut}${node.op}${rightOut}`;
+    }
+  }
+}
+
+function substituteFactoryAstVar(node: ExprNode, targetVar: string, replacement: ExprNode): ExprNode {
+  switch (node.kind) {
+    case 'number':
+      return node;
+    case 'ident':
+      return node.name === targetVar ? replacement : node;
+    case 'unary':
+      return { kind: 'unary', op: node.op, arg: substituteFactoryAstVar(node.arg, targetVar, replacement) };
+    case 'call':
+      return { kind: 'call', name: node.name, arg: substituteFactoryAstVar(node.arg, targetVar, replacement) };
+    case 'binary':
+      return {
+        kind: 'binary',
+        op: node.op,
+        left: substituteFactoryAstVar(node.left, targetVar, replacement),
+        right: substituteFactoryAstVar(node.right, targetVar, replacement),
+      };
+  }
+}
+
+function makeSignedNumNode(n: number): ExprNode {
+  if (n < 0) return { kind: 'unary', op: '-', arg: { kind: 'number', value: Math.abs(n) } };
+  return { kind: 'number', value: Object.is(n, -0) ? 0 : n };
+}
+
+function buildLinearXAst(xScale: number, xShift: number, baseVar = 'x'): ExprNode {
+  const xIdent: ExprNode = { kind: 'ident', name: baseVar };
+  let scaled: ExprNode;
+  if (xScale === 1) {
+    scaled = xIdent;
+  } else if (xScale === -1) {
+    scaled = { kind: 'unary', op: '-', arg: xIdent };
+  } else {
+    scaled = { kind: 'binary', op: '*', left: makeSignedNumNode(xScale), right: xIdent };
+  }
+  if (xShift === 0) return scaled;
+  if (xShift > 0) {
+    return { kind: 'binary', op: '+', left: scaled, right: { kind: 'number', value: xShift } };
+  }
+  return { kind: 'binary', op: '-', left: scaled, right: { kind: 'number', value: Math.abs(xShift) } };
+}
+
+function wrapLinearYAst(inner: ExprNode, yScale: number, yShift: number): ExprNode {
+  let out: ExprNode;
+  if (yScale === 1) {
+    out = inner;
+  } else if (yScale === -1) {
+    out = { kind: 'unary', op: '-', arg: inner };
+  } else if (yScale === 0) {
+    out = { kind: 'number', value: 0 };
+  } else {
+    out = { kind: 'binary', op: '*', left: makeSignedNumNode(yScale), right: inner };
+  }
+  if (yShift === 0) return out;
+  if (yShift > 0) {
+    return { kind: 'binary', op: '+', left: out, right: { kind: 'number', value: yShift } };
+  }
+  return { kind: 'binary', op: '-', left: out, right: { kind: 'number', value: Math.abs(yShift) } };
+}
+
+function tryCompileSafeExpr(candidate: string): string | undefined {
+  try {
+    parseExpression(candidate);
+    return candidate;
+  } catch {
+    return undefined;
+  }
+}
+
 function resolveScalarFn(
   target: string | ScalarFn | FunctionEntity | PiecewiseEntity,
   operation: string,
-): { readonly fn: ScalarFn; readonly params: Readonly<Record<string, number>> } {
+): {
+  readonly fn: ScalarFn;
+  readonly params: Readonly<Record<string, number>>;
+  readonly expr?: string | undefined;
+  readonly variable: string;
+  readonly domain?: readonly [number, number] | undefined;
+} {
   if (typeof target === 'function') {
-    return { fn: target, params: {} };
+    return { fn: target, params: {}, variable: 'x' };
   }
   if (typeof target === 'string') {
-    const compiled = compileExpression(target);
-    return { fn: (x, p) => compiled(p ? { ...p, x } : { x }), params: {} };
+    const trimmed = target.trim();
+    const compiled = compileExpression(trimmed);
+    return {
+      fn: (x, p) => compiled(p ? { ...p, x } : { x }),
+      params: {},
+      expr: trimmed,
+      variable: 'x',
+    };
   }
   if (target && typeof target === 'object' && 'evaluate' in target && typeof target.evaluate === 'function') {
     const params = 'params' in target && target.params ? target.params : {};
-    return { fn: target.evaluate as ScalarFn, params };
+    const expr = 'expr' in target && typeof target.expr === 'string' ? target.expr : undefined;
+    const variable = 'variable' in target && typeof target.variable === 'string' ? target.variable : 'x';
+    const domain = 'domain' in target && target.domain ? target.domain : undefined;
+    return { fn: target.evaluate as ScalarFn, params, expr, variable, domain };
   }
   throw new FastCalcError(
     FASTCALC_ERROR_CODES.INVALID_INPUT,
@@ -712,9 +876,25 @@ export function createComposite(
   const id = options.id !== undefined ? validateId(options.id, 'createComposite') : nextAutoId('comp');
   const ctx = options.context ?? defaultContext;
 
+  let composedExpr: string | undefined;
+  if (f.expr && g.expr) {
+    try {
+      const fAst = parseExpression(f.expr);
+      let gAst = parseExpression(g.expr);
+      if (g.variable !== 'x') {
+        gAst = substituteFactoryAstVar(gAst, g.variable, { kind: 'ident', name: 'x' });
+      }
+      const sub = substituteFactoryAstVar(fAst, f.variable, gAst);
+      composedExpr = tryCompileSafeExpr(formatFactoryAst(sub));
+    } catch {
+      composedExpr = undefined;
+    }
+  }
+
   const entity: FunctionEntity = {
     kind: 'function',
     id,
+    expr: composedExpr,
     variable: 'x',
     params: deepFreeze({ ...g.params, ...f.params }),
     evaluate: (x, overrideParams) => f.fn(g.fn(x, overrideParams), overrideParams),
@@ -723,42 +903,338 @@ export function createComposite(
   return registerIfIdProvided(entity, options.id, ctx);
 }
 
-export type TransformKind = 'absY' | 'absX';
+export type TransformKind =
+  | 'absY'
+  | 'absX'
+  | 'reflectX'
+  | 'reflectY'
+  | 'reflectOrigin'
+  | 'translate'
+  | 'scale'
+  | 'affine';
 
 export interface CreateTransformOptions {
   readonly id?: Identifier | undefined;
   readonly context?: ContextStore<BaseEntity<CoreEntityKind>> | undefined;
   readonly meta?: Readonly<Record<string, unknown>> | undefined;
+  readonly dx?: number | undefined;
+  readonly dy?: number | undefined;
+  readonly kx?: number | undefined;
+  readonly ky?: number | undefined;
+  readonly xScale?: number | undefined;
+  readonly xShift?: number | undefined;
+  readonly yScale?: number | undefined;
+  readonly yShift?: number | undefined;
+  readonly wrapAbs?: 'none' | 'absY' | 'absX' | undefined;
 }
 
-/** Create a transformed function entity: absY -> |f(x)|, absX -> f(|x|). */
+function normalizeTransformStep(
+  raw: TransformKind | GraphTransformSpec,
+  options: CreateTransformOptions,
+): GraphTransformSpec {
+  const op = 'createTransform';
+  if (typeof raw === 'string') {
+    switch (raw) {
+      case 'absY':
+      case 'absX':
+      case 'reflectX':
+      case 'reflectY':
+      case 'reflectOrigin':
+        return { kind: raw };
+      case 'translate': {
+        const dx = options.dx !== undefined ? validateFinite(options.dx, op, 'dx') : 0;
+        const dy = options.dy !== undefined ? validateFinite(options.dy, op, 'dy') : 0;
+        return { kind: 'translate', dx, dy };
+      }
+      case 'scale': {
+        const kx = options.kx !== undefined ? validateFinite(options.kx, op, 'kx') : 1;
+        const ky = options.ky !== undefined ? validateFinite(options.ky, op, 'ky') : 1;
+        if (kx === 0) {
+          throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, op, 'Horizontal scale factor "kx" must be non-zero.');
+        }
+        return { kind: 'scale', kx, ky };
+      }
+      case 'affine': {
+        const xScale = options.xScale !== undefined ? validateFinite(options.xScale, op, 'xScale') : 1;
+        const xShift = options.xShift !== undefined ? validateFinite(options.xShift, op, 'xShift') : 0;
+        const yScale = options.yScale !== undefined ? validateFinite(options.yScale, op, 'yScale') : 1;
+        const yShift = options.yShift !== undefined ? validateFinite(options.yShift, op, 'yShift') : 0;
+        if (xScale === 0) {
+          throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, op, 'Affine transform "xScale" must be non-zero.');
+        }
+        const wrapAbs = options.wrapAbs ?? 'none';
+        if (wrapAbs !== 'none' && wrapAbs !== 'absY' && wrapAbs !== 'absX') {
+          throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_OPTION, op, `Invalid wrapAbs "${String(wrapAbs)}".`);
+        }
+        return { kind: 'affine', xScale, xShift, yScale, yShift, wrapAbs };
+      }
+      default:
+        throw new FastCalcError(
+          FASTCALC_ERROR_CODES.INVALID_OPTION,
+          op,
+          `Unknown transform "${String(raw)}".`,
+        );
+    }
+  }
+
+  assertPlainObject(raw, op);
+  const kind = raw.kind;
+  switch (kind) {
+    case 'absY':
+    case 'absX':
+    case 'reflectX':
+    case 'reflectY':
+    case 'reflectOrigin':
+      rejectUnknownKeys(raw, ['kind'], op);
+      return { kind };
+    case 'translate': {
+      rejectUnknownKeys(raw, ['kind', 'dx', 'dy'], op);
+      const dx = raw.dx !== undefined ? validateFinite(raw.dx, op, 'transform.dx') : 0;
+      const dy = raw.dy !== undefined ? validateFinite(raw.dy, op, 'transform.dy') : 0;
+      return { kind: 'translate', dx, dy };
+    }
+    case 'scale': {
+      rejectUnknownKeys(raw, ['kind', 'kx', 'ky'], op);
+      const kx = raw.kx !== undefined ? validateFinite(raw.kx, op, 'transform.kx') : 1;
+      const ky = raw.ky !== undefined ? validateFinite(raw.ky, op, 'transform.ky') : 1;
+      if (kx === 0) {
+        throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, op, 'Horizontal scale factor "kx" must be non-zero.');
+      }
+      return { kind: 'scale', kx, ky };
+    }
+    case 'affine': {
+      rejectUnknownKeys(raw, ['kind', 'xScale', 'xShift', 'yScale', 'yShift', 'wrapAbs'], op);
+      const xScale = raw.xScale !== undefined ? validateFinite(raw.xScale, op, 'transform.xScale') : 1;
+      const xShift = raw.xShift !== undefined ? validateFinite(raw.xShift, op, 'transform.xShift') : 0;
+      const yScale = raw.yScale !== undefined ? validateFinite(raw.yScale, op, 'transform.yScale') : 1;
+      const yShift = raw.yShift !== undefined ? validateFinite(raw.yShift, op, 'transform.yShift') : 0;
+      if (xScale === 0) {
+        throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, op, 'Affine transform "xScale" must be non-zero.');
+      }
+      const wrapAbs = raw.wrapAbs ?? 'none';
+      if (wrapAbs !== 'none' && wrapAbs !== 'absY' && wrapAbs !== 'absX') {
+        throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_OPTION, op, `Invalid wrapAbs "${String(wrapAbs)}".`);
+      }
+      return { kind: 'affine', xScale, xShift, yScale, yShift, wrapAbs };
+    }
+    default:
+      throw new FastCalcError(
+        FASTCALC_ERROR_CODES.INVALID_OPTION,
+        op,
+        `Unsupported graph transform kind "${String(kind)}".`,
+      );
+  }
+}
+
+function applySingleTransformStep(
+  fn: ScalarFn,
+  exprAst: ExprNode | null,
+  varName: string,
+  domain: readonly [number, number] | undefined,
+  step: GraphTransformSpec,
+): {
+  readonly fn: ScalarFn;
+  readonly exprAst: ExprNode | null;
+  readonly varName: string;
+  readonly domain: readonly [number, number] | undefined;
+} {
+  const replaceInputAst = (replacement: ExprNode): ExprNode | null => {
+    if (!exprAst) return null;
+    return substituteFactoryAstVar(exprAst, varName, replacement);
+  };
+
+  switch (step.kind) {
+    case 'absY':
+      return {
+        fn: (x, p) => Math.abs(fn(x, p)),
+        exprAst: exprAst ? { kind: 'call', name: 'abs', arg: exprAst } : null,
+        varName,
+        domain,
+      };
+    case 'absX': {
+      let nextDomain = domain;
+      if (domain) {
+        const [d0, d1] = domain;
+        if (d1 >= 0) {
+          const maxAbs = Math.max(Math.abs(d0), Math.abs(d1));
+          nextDomain = [-maxAbs, maxAbs] as const;
+        }
+      }
+      return {
+        fn: (x, p) => fn(Math.abs(x), p),
+        exprAst: replaceInputAst({ kind: 'call', name: 'abs', arg: { kind: 'ident', name: 'x' } }),
+        varName: 'x',
+        domain: nextDomain,
+      };
+    }
+    case 'reflectX':
+      return {
+        fn: (x, p) => -fn(x, p),
+        exprAst: exprAst ? { kind: 'unary', op: '-', arg: exprAst } : null,
+        varName,
+        domain,
+      };
+    case 'reflectY':
+      return {
+        fn: (x, p) => fn(-x, p),
+        exprAst: replaceInputAst({ kind: 'unary', op: '-', arg: { kind: 'ident', name: 'x' } }),
+        varName: 'x',
+        domain: domain ? ([-domain[1], -domain[0]] as const) : undefined,
+      };
+    case 'reflectOrigin':
+      return {
+        fn: (x, p) => -fn(-x, p),
+        exprAst: exprAst
+          ? {
+              kind: 'unary',
+              op: '-',
+              arg: substituteFactoryAstVar(exprAst, varName, {
+                kind: 'unary',
+                op: '-',
+                arg: { kind: 'ident', name: 'x' },
+              }),
+            }
+          : null,
+        varName: 'x',
+        domain: domain ? ([-domain[1], -domain[0]] as const) : undefined,
+      };
+    case 'translate': {
+      const dx = step.dx ?? 0;
+      const dy = step.dy ?? 0;
+      const inAst = buildLinearXAst(1, -dx, 'x');
+      const sub = replaceInputAst(inAst);
+      return {
+        fn: (x, p) => fn(x - dx, p) + dy,
+        exprAst: sub ? wrapLinearYAst(sub, 1, dy) : null,
+        varName: 'x',
+        domain: domain ? ([domain[0] + dx, domain[1] + dx] as const) : undefined,
+      };
+    }
+    case 'scale': {
+      const kx = step.kx ?? 1;
+      const ky = step.ky ?? 1;
+      const inAst = buildLinearXAst(kx, 0, 'x');
+      const sub = replaceInputAst(inAst);
+      let nextDomain: readonly [number, number] | undefined = domain;
+      if (domain) {
+        const b0 = domain[0] / kx;
+        const b1 = domain[1] / kx;
+        nextDomain = b0 <= b1 ? ([b0, b1] as const) : ([b1, b0] as const);
+      }
+      return {
+        fn: (x, p) => ky * fn(kx * x, p),
+        exprAst: sub ? wrapLinearYAst(sub, ky, 0) : null,
+        varName: 'x',
+        domain: nextDomain,
+      };
+    }
+    case 'affine': {
+      const xScale = step.xScale ?? 1;
+      const xShift = step.xShift ?? 0;
+      const yScale = step.yScale ?? 1;
+      const yShift = step.yShift ?? 0;
+      const wrapAbs = step.wrapAbs ?? 'none';
+      const innerInputAst = buildLinearXAst(xScale, xShift, 'x');
+      const baseArgAst =
+        wrapAbs === 'absX'
+          ? substituteFactoryAstVar(innerInputAst, 'x', { kind: 'call', name: 'abs', arg: { kind: 'ident', name: 'x' } })
+          : innerInputAst;
+      const sub = replaceInputAst(baseArgAst);
+      let outAst = sub ? wrapLinearYAst(sub, yScale, yShift) : null;
+      if (outAst && wrapAbs === 'absY') {
+        outAst = { kind: 'call', name: 'abs', arg: outAst };
+      }
+
+      const evalFn: ScalarFn = (x, p) => {
+        const effX = wrapAbs === 'absX' ? Math.abs(x) : x;
+        const val = yScale * fn(xScale * effX + xShift, p) + yShift;
+        return wrapAbs === 'absY' ? Math.abs(val) : val;
+      };
+
+      let nextDomain: readonly [number, number] | undefined = domain;
+      if (domain && wrapAbs !== 'absX') {
+        const b0 = (domain[0] - xShift) / xScale;
+        const b1 = (domain[1] - xShift) / xScale;
+        nextDomain = b0 <= b1 ? ([b0, b1] as const) : ([b1, b0] as const);
+      }
+
+      return {
+        fn: evalFn,
+        exprAst: outAst,
+        varName: 'x',
+        domain: nextDomain,
+      };
+    }
+  }
+}
+
+/**
+ * Create a transformed function entity supporting absolute value, reflections,
+ * translations f(x - dx) + dy, scaling ky*f(kx*x), affine transformations, and multi-step pipelines.
+ */
 export function createTransform(
   target: string | ScalarFn | FunctionEntity | PiecewiseEntity,
-  transform: TransformKind,
+  transform: TransformInput,
   options: CreateTransformOptions = {},
 ): FunctionEntity {
   assertPlainObject(options, 'createTransform');
-  rejectUnknownKeys(options, ['id', 'context', 'meta'], 'createTransform');
-  if (transform !== 'absY' && transform !== 'absX') {
+  rejectUnknownKeys(
+    options,
+    ['id', 'context', 'meta', 'dx', 'dy', 'kx', 'ky', 'xScale', 'xShift', 'yScale', 'yShift', 'wrapAbs'],
+    'createTransform',
+  );
+
+  const rawSteps: readonly (TransformKind | GraphTransformSpec)[] = Array.isArray(transform)
+    ? transform
+    : [transform as TransformKind | GraphTransformSpec];
+  if (rawSteps.length === 0) {
     throw new FastCalcError(
-      FASTCALC_ERROR_CODES.INVALID_OPTION,
+      FASTCALC_ERROR_CODES.INVALID_INPUT,
       'createTransform',
-      `Transform must be "absY" or "absX" (received "${String(transform)}").`,
+      'Transform array cannot be empty.',
     );
   }
+  const steps = rawSteps.map((s) => normalizeTransformStep(s, options));
   const base = resolveScalarFn(target, 'createTransform');
   const id = options.id !== undefined ? validateId(options.id, 'createTransform') : nextAutoId('tr');
   const ctx = options.context ?? defaultContext;
 
+  let curFn = base.fn;
+  let curAst: ExprNode | null = null;
+  if (base.expr) {
+    try {
+      curAst = parseExpression(base.expr);
+    } catch {
+      curAst = null;
+    }
+  }
+  let curVar = base.variable;
+  let curDomain = base.domain;
+
+  for (const step of steps) {
+    const next = applySingleTransformStep(curFn, curAst, curVar, curDomain, step);
+    curFn = next.fn;
+    curAst = next.exprAst;
+    curVar = next.varName;
+    curDomain = next.domain;
+  }
+
+  let outExpr: string | undefined;
+  if (curAst) {
+    if (curVar !== 'x') {
+      curAst = substituteFactoryAstVar(curAst, curVar, { kind: 'ident', name: 'x' });
+    }
+    outExpr = tryCompileSafeExpr(formatFactoryAst(curAst));
+  }
+
   const entity: FunctionEntity = {
     kind: 'function',
     id,
+    expr: outExpr,
     variable: 'x',
     params: base.params,
-    evaluate:
-      transform === 'absY'
-        ? (x, p) => Math.abs(base.fn(x, p))
-        : (x, p) => base.fn(Math.abs(x), p),
+    domain: curDomain,
+    evaluate: curFn,
     meta: options.meta,
   };
   return registerIfIdProvided(entity, options.id, ctx);

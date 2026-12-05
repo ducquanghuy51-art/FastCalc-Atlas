@@ -21,4 +21,503 @@ const f = createFunction('x^3 - x', { id: 'svgCubic' });
 const svg = renderSvg(f, { theme: 'swiss-editorial', includeBackground: true });
 return { isSvg: svg.startsWith('<svg'), length: svg.length };`,
   },
+  BigRatMath: {
+    title: 'Số học hữu tỉ chính xác BigRatMath',
+    summary: 'Không gian tên thao tác phân số chính xác tuyệt đối với BigInt: parse, cộng trừ nhân chia, lũy thừa nguyên, rút gọn, hỗn số, gcd/lcm.',
+    signature: 'BigRatMath: { parse, from, add, sub, mul, div, pow, abs, neg, compare, equals, isZero, toNumber, toString, toMixed, gcd, lcm }',
+    exampleCode: `import { BigRatMath } from 'fastcalc';
+
+const a = BigRatMath.parse('1/3');
+const b = BigRatMath.parse('1/6');
+const sum = BigRatMath.add(a, b);
+const p = BigRatMath.pow(BigRatMath.parse('2/3'), -2);
+return { sum: BigRatMath.toString(sum), pow: BigRatMath.toString(p), mixed: BigRatMath.toMixed(p), gcd: BigRatMath.gcd(24n, 36n).toString() };`,
+  },
+  classifyNumber: {
+    title: 'Phân loại số theo các tập số (N, Z, Q, I, R)',
+    summary: 'Xác định tập hợp số nhỏ nhất, toàn bộ tập chứa, tính nguyên tố (Miller-Rabin chính xác), vô tỉ và biểu diễn phân số/LaTeX của một số hoặc biểu thức số.',
+    signature: 'classifyNumber(value: NumberInput): NumberClassificationResult',
+    exampleCode: `import { classifyNumber } from 'fastcalc';
+
+const seven = classifyNumber(7);
+const root2 = classifyNumber('sqrt(2)');
+return { sevenSets: seven.sets.join(','), isPrime7: seven.isPrime, root2Irrational: root2.isIrrational, root2Sets: root2.sets.join(',') };`,
+  },
+  isInNumberSet: {
+    title: 'Kiểm tra phần tử thuộc tập hợp số',
+    summary: 'Kiểm tra nhanh một số, BigInt, phân số hoặc biểu thức số có thuộc tập N, N*, Z, Z+, Z-, Q, Q+, Q-, I, R, R+ hay R* không.',
+    signature: 'isInNumberSet(value: NumberInput, setId: NumberSetId): boolean',
+    exampleCode: `import { isInNumberSet } from 'fastcalc';
+
+return {
+  zeroInN: isInNumberSet(0, 'N'),
+  zeroInNStar: isInNumberSet(0, 'N*'),
+  fracInQ: isInNumberSet('-3/4', 'Q'),
+  sqrt2InI: isInNumberSet('sqrt(2)', 'I'),
+};`,
+  },
+  simplifyRadical: {
+    title: 'Rút gọn căn thức bậc n chính xác',
+    summary: 'Đưa thừa số ra ngoài dấu căn và trục căn thức ở mẫu cho căn bậc hai hoặc căn bậc n, trả về dạng chính xác và chuỗi LaTeX.',
+    signature: 'simplifyRadical(radicand: NumberInput, options?: SimplifyRadicalOptions): RadicalResult',
+    exampleCode: `import { simplifyRadical } from 'fastcalc';
+
+const r2 = simplifyRadical(72);
+const rFrac = simplifyRadical('1/2');
+const r3 = simplifyRadical(-54, { index: 3 });
+return { sqrt72: r2.exact, half: rFrac.latex, cbrtNeg54: r3.exact };`,
+  },
+  createIntervalSet: {
+    title: 'Khởi tạo tập hợp số thực dạng khoảng / hợp khoảng',
+    summary: 'Phân tích ký hiệu khoảng/đoạn/nửa khoảng/tập rời rạc (ví dụ [-2, 1) U [1, 3], R \\ {0, 2}), hợp nhất chuẩn hóa và hỗ trợ kiểm tra thuộc tính.',
+    signature: 'createIntervalSet(input: RealIntervalInput | RealIntervalInput[] | string, options?: CreateIntervalSetOptions): IntervalSetEntity',
+    exampleCode: `import { createIntervalSet } from 'fastcalc';
+
+const dom = createIntervalSet('R \\\\ {0, 2}');
+return { notation: dom.notation, latex: dom.latex, has1: dom.contains(1), has0: dom.contains(0) };`,
+  },
+  computeIntervalOp: {
+    title: 'Phép toán tập hợp trên các khoảng số thực',
+    summary: 'Thực hiện phép hợp (union), giao (intersection), hiệu (difference), hiệu đối xứng và phần bù (complement) trên các tập khoảng số thực.',
+    signature: 'computeIntervalOp(a: IntervalSetInput, op: IntervalOpKind, b?: IntervalSetInput): IntervalSetEntity',
+    exampleCode: `import { createIntervalSet, computeIntervalOp } from 'fastcalc';
+
+const a = createIntervalSet('[-2, 3)');
+const b = createIntervalSet('(0, 5]');
+const inter = computeIntervalOp(a, 'intersection', b);
+const diff = computeIntervalOp(a, 'difference', b);
+return { intersection: inter.notation, difference: diff.notation };`,
+  },
+  evaluateExact: {
+    title: 'Tính giá trị biểu thức số học chính xác',
+    summary: 'Đánh giá biểu thức số học theo phân số hữu tỉ BigRat chính xác (rút gọn lũy thừa hữu tỉ, căn bậc n chính xác) và chuyển dự phòng số thực khi gặp hằng số/hàm siêu việt.',
+    signature: 'evaluateExact(expr: string): ExactEvalResult',
+    exampleCode: `import { evaluateExact } from 'fastcalc';
+
+const res = evaluateExact('1/3 + 1/6 + (9/4)^(1/2) + cbrt(-8)');
+return { isExact: res.isExact, exact: res.exact, value: res.value };`,
+  },
+  simplifyExpression: {
+    title: 'Rút gọn biểu thức đại số & lượng giác cơ bản',
+    summary: 'Thu gọn hằng số hữu tỉ, khử phần tử đơn vị/không, gộp các số hạng đồng dạng (kể cả số hạng chứa sin, cos, hàm) và trả về biểu thức + LaTeX.',
+    signature: 'simplifyExpression(expr: string): SimplifiedExpressionResult',
+    exampleCode: `import { simplifyExpression } from 'fastcalc';
+
+const s = simplifyExpression('1/3*x + 1/6*x + 2*sin(x) + 3*sin(x) - 0*y');
+return { expr: s.expr, latex: s.latex, variables: s.variables };`,
+  },
+  expandExpression: {
+    title: 'Khai triển biểu thức đa thức nhiều biến',
+    summary: 'Khai triển tích, lũy thừa nguyên không âm và tổ hợp tuyến tính của biểu thức nhiều biến, sau đó thu gọn về dạng chuẩn.',
+    signature: 'expandExpression(expr: string): SimplifiedExpressionResult',
+    exampleCode: `import { expandExpression } from 'fastcalc';
+
+const e = expandExpression('(x + y)^2 - (x - y)^2');
+return { expr: e.expr, latex: e.latex, variables: e.variables };`,
+  },
+  formatLatex: {
+    title: 'Chuyển biểu thức toán học sang chuỗi LaTeX',
+    summary: 'Biến đổi chuỗi biểu thức fastcalc (phân thức, căn thức, lũy thừa, hằng số pi/e, hàm lượng giác/log) sang cú pháp LaTeX chuẩn.',
+    signature: 'formatLatex(expr: string): string',
+    exampleCode: `import { formatLatex } from 'fastcalc';
+
+return {
+  rationalExpr: formatLatex('(x^2 + 1)/sqrt(x)'),
+  trigExpr: formatLatex('2*sin(x) + cos(pi*x)'),
+};`,
+  },
+  createPolynomial: {
+    title: 'Khởi tạo thực thể đa thức một biến chính xác',
+    summary: 'Phân tích mảng hệ số hoặc biểu thức đại số một biến (như (x-1)*(2*x-1)) thành thực thể đa thức với hệ số BigRat chính xác, bậc, eval và LaTeX.',
+    signature: 'createPolynomial(input: string | readonly NumberInput[], options?: CreatePolynomialOptions): PolynomialEntity',
+    exampleCode: `import { createPolynomial } from 'fastcalc';
+
+const p = createPolynomial('(x - 1)*(x - 2)*(2*x - 1)', { id: 'p_cubic' });
+return { id: p.id, degree: p.degree, expr: p.expr, latex: p.latex, atHalf: p.evaluate(0.5) };`,
+  },
+  computePolynomial: {
+    title: 'Phân tích đa thức: nghiệm hữu tỉ, Viète, đạo hàm & nguyên hàm',
+    summary: 'Tìm toàn bộ nghiệm hữu tỉ theo định lý nghiệm hữu tỉ và bội nghiệm, tách nhân tử tuyến tính, tính tổng/tích Viète, đạo hàm và nguyên hàm chính xác.',
+    signature: 'computePolynomial(target: PolynomialInput, options?: ComputePolynomialOptions): PolynomialAnalysisResult',
+    exampleCode: `import { createPolynomial, computePolynomial } from 'fastcalc';
+
+const p = createPolynomial('2*x^3 - 7*x^2 + 7*x - 2');
+const info = computePolynomial(p, { at: 3 });
+return {
+  roots: info.rationalRoots.join(', '),
+  derivative: info.derivative.expr,
+  sumOfRoots: info.vieta?.sumOfRoots,
+  atThree: info.valueAt?.exact,
+};`,
+  },
+  computePolynomialOp: {
+    title: 'Phép toán đa thức: cộng, trừ, nhân, chia Euclid, UCLN & hợp',
+    summary: 'Thực hiện phép cộng, trừ, nhân, chia lấy thương & dư (Euclidean division), tìm UCLN (monic GCD) và hợp hàm P(Q(x)) trên hệ số hữu tỉ chính xác.',
+    signature: 'computePolynomialOp(a: PolynomialInput, op: PolynomialOpKind, b: PolynomialInput): PolynomialOpResult',
+    exampleCode: `import { createPolynomial, computePolynomialOp } from 'fastcalc';
+
+const a = createPolynomial('x^3 - 1');
+const b = createPolynomial('x^2 - 1');
+const div = computePolynomialOp(a, 'div', b);
+const gcd = computePolynomialOp(a, 'gcd', b);
+return { quotient: div.quotient?.expr, remainder: div.remainder?.expr, gcd: gcd.result?.expr };`,
+  },
+  solveEquation: {
+    title: 'Giải phương trình THCS–THPT chính xác',
+    summary: 'Giải chính xác phương trình bậc nhất, bậc hai (kèm Δ & Vi-ét), trùng phương, tích, chứa ẩn ở mẫu (tìm ĐKXĐ & loại nghiệm ngoại lai), chứa dấu GTTĐ và phương trình vô tỉ.',
+    signature: 'solveEquation(target: string | PolynomialEntity | QuadraticSpec, options?: SolveEquationOptions): EquationSolveResult',
+    exampleCode: `import { solveEquation } from 'fastcalc';
+
+const quad = solveEquation('x^2 - 2*x - 1 = 0');
+const rad = solveEquation('sqrt(x + 2) = x');
+const rat = solveEquation('1/(x - 1) + 2/(x + 1) = 3/(x^2 - 1)');
+return {
+  quadRoots: quad.solutions.map((s) => s.exact),
+  vietaSum: quad.vieta?.sumOfRoots.exact,
+  radValid: rad.solutions.map((s) => s.exact),
+  radExtraneous: rad.extraneousRoots.map((s) => s.exact),
+  ratValid: rat.solutions.map((s) => s.exact),
+};`,
+  },
+  solveInequality: {
+    title: 'Giải bất phương trình & hệ bất phương trình 1 ẩn',
+    summary: 'Tìm ĐKXĐ, lập bảng xét dấu và xuất tập nghiệm chuẩn dạng khoảng/hợp khoảng cho BPT bậc nhất, bậc hai, tích/thương, GTTĐ, vô tỉ, BPT kép và hệ BPT.',
+    signature: 'solveInequality(input: string | readonly string[], options?: SolveInequalityOptions): InequalitySolveResult',
+    exampleCode: `import { solveInequality } from 'fastcalc';
+
+const ratIneq = solveInequality('(x + 1)/(x - 2) >= 0');
+const sysIneq = solveInequality(['2*x - 1 > 0', 'x^2 - 9 <= 0']);
+const radIneq = solveInequality('sqrt(x + 2) >= x');
+return {
+  rationalNotation: ratIneq.notation,
+  systemNotation: sysIneq.notation,
+  radicalNotation: radIneq.notation,
+  hasTwoInRad: radIneq.contains(2),
+};`,
+  },
+  solveSystem: {
+    title: 'Giải hệ phương trình THCS tuyến tính & phi tuyến',
+    summary: 'Giải chính xác hệ bậc nhất 2 ẩn (Cramer D, Dx, Dy), hệ n ẩn (Gauss-Jordan), hệ đặt ẩn phụ, thế bậc nhất–bậc hai, đối xứng loại I–II và hệ đẳng cấp bậc 2.',
+    signature: 'solveSystem(equations: readonly string[] | LinearSystemMatrixSpec, options?: SolveSystemOptions): SystemSolveResult',
+    exampleCode: `import { solveSystem } from 'fastcalc';
+
+const linear = solveSystem(['2*x + y = 5', 'x - y = 1']);
+const sym1 = solveSystem(['x + y = 5', 'x^2 + y^2 = 13']);
+const sym2 = solveSystem(['x^2 = 2*x + y', 'y^2 = 2*y + x']);
+return {
+  linearSol: linear.solutions[0],
+  cramerD: linear.determinants?.D.exact,
+  sym1Pairs: sym1.tupleValues,
+  sym2Count: sym2.solutions.length,
+};`,
+  },
+  computeCoord2D: {
+    title: 'Hình học giải tích phẳng Oxy (khoảng cách, trung điểm, vectơ)',
+    summary: 'Tính chính xác (dạng phân số & căn thức) khoảng cách 2 điểm, trung điểm, điểm chia đoạn theo tỉ số, phương trình đường thẳng, đường trung trực, trọng tâm, diện tích tam giác và tích vô hướng/góc 2 vectơ.',
+    signature: 'computeCoord2D(input: Coord2DInput, options?: ComputeCoord2DOptions): Coord2DResult',
+    exampleCode: `import { computeCoord2D } from 'fastcalc';
+
+const seg = computeCoord2D({ A: [1, 2], B: [5, 8], C: [3, 1] });
+const vec = computeCoord2D({ u: [2, 3], v: [-3, 2] });
+return {
+  distanceAB: seg.distance?.exact,
+  midpoint: [seg.midpoint?.x.exact, seg.midpoint?.y.exact],
+  centroid: [seg.centroid?.x.exact, seg.centroid?.y.exact],
+  triangleArea: seg.triangleArea?.exact,
+  isPerp: vec.isPerpendicular,
+};`,
+  },
+  computeLineParabola: {
+    title: 'Tương giao đường thẳng (d) & Parabol (P) và biện luận tham số m',
+    summary: 'Tìm tọa độ giao điểm, tiếp điểm chính xác giữa đường thẳng và Parabol; khi có tham số m tự động biện luận ĐK cắt tại 2 điểm, tiếp xúc, vô giao điểm và giải điều kiện Vi-ét theo tham số m.',
+    signature: 'computeLineParabola(spec: LineParabolaInput, options?: LineParabolaOptions): LineParabolaResult',
+    exampleCode: `import { computeLineParabola } from 'fastcalc';
+
+const exact = computeLineParabola({ parabola: 'y = x^2', line: 'y = 2*x + 3' });
+const param = computeLineParabola(
+  { parabola: 'y = x^2', line: 'y = 2*x + m' },
+  { vietaCondition: 'x1^2 + x2^2 = 10' },
+);
+return {
+  relation: exact.relation,
+  intersections: exact.intersections.map((p) => [p.x.exact, p.y.exact]),
+  twoIntersectionsM: param.parametricAnalysis?.twoIntersections.notation,
+  tangentM: param.parametricAnalysis?.tangentValues.map((v) => v.exact),
+  conditionM: param.parametricAnalysis?.conditionSatisfied,
+};`,
+  },
+  computeAlgebraicExtremum: {
+    title: 'Tìm cực trị đại số THCS chính xác (GTNN, GTLN trên R & miền điều kiện)',
+    summary: 'Đưa biểu thức về dạng tổng bình phương (hoàn thành bình phương 1 biến hoặc đa biến), áp dụng phương pháp miền giá trị Δx ≥ 0 cho phân thức bậc 2, AM-GM và chia khoảng GTTĐ để tìm GTNN/GTLN chính xác kèm dấu bằng.',
+    signature: 'computeAlgebraicExtremum(expr: string, options?: AlgebraicExtremumOptions): AlgebraicExtremumResult',
+    exampleCode: `import { computeAlgebraicExtremum } from 'fastcalc';
+
+const mv = computeAlgebraicExtremum('x^2 + 2*y^2 - 2*x*y - 2*x - 4*y + 15');
+const rat = computeAlgebraicExtremum('(x^2 + x + 1)/(x^2 + 1)');
+const amgm = computeAlgebraicExtremum('x + 4/x', { constraints: ['x > 0'] });
+return {
+  sosForm: mv.canonicalForm,
+  mvMin: mv.min?.value.exact,
+  ratMin: rat.min?.value.exact,
+  ratMax: rat.max?.value.exact,
+  amgmMin: amgm.min?.value.exact,
+};`,
+  },
+  verifyInequality: {
+    title: 'Chứng minh & kiểm chứng bất đẳng thức sơ cấp (AM-GM, Bunyakovsky, SOS)',
+    summary: 'Hỗ trợ trực tiếp BĐT AM-GM (Cauchy), Cauchy-Schwarz (Bunyakovsky), Engel (Schwarz dạng phân thức), tự động tách tổng bình phương SOS chính xác cho BĐT đại số nhiều biến hoặc tìm phản ví dụ khi BĐT sai.',
+    signature: 'verifyInequality(input: string | InequalityTemplateSpec, options?: VerifyInequalityOptions): VerifyInequalityResult',
+    exampleCode: `import { verifyInequality } from 'fastcalc';
+
+const sos = verifyInequality('a^2 + b^2 + c^2 >= a*b + b*c + c*a');
+const nesbitt = verifyInequality('a/(b + c) + b/(c + a) + c/(a + b) >= 3/2', {
+  constraints: ['a > 0', 'b > 0', 'c > 0'],
+});
+const amgm = verifyInequality({ theorem: 'am-gm', terms: [2, 8] });
+return {
+  sosHolds: sos.holds,
+  sosProof: sos.sosDecomposition,
+  nesbittMethod: nesbitt.method,
+  amgmBounds: amgm.evaluatedBounds,
+};`,
+  },
+  computeDomain: {
+    title: 'Tìm tập xác định giải tích chính xác trên R (computeDomain)',
+    summary: 'Tìm tập xác định giải tích chính xác trên toàn trục số thực (phân thức, căn thức, lũy thừa hữu tỉ, lôgarit, lượng giác ngược, tan/cot, hàm nhiều công thức) xuất ký hiệu chuẩn + LaTeX, giữ tương thích dò số trên đoạn.',
+    signature: 'computeDomain(target: EvaluableTarget, options?: ComputeDomainOptions): DomainResult',
+    exampleCode: `import { computeDomain } from 'fastcalc';
+
+const dom = computeDomain('sqrt(x - 2) / (x - 5)');
+return {
+  isExact: dom.isExact,
+  notation: dom.notation,
+  latex: dom.latex,
+  hasTwo: dom.contains(2),
+  hasFive: dom.contains(5),
+  conditions: dom.conditions.map((c) => c.conditionExpr),
+};`,
+  },
+  computeRange: {
+    title: 'Tìm tập giá trị chính xác của hàm số (computeRange)',
+    summary: 'Tính tập giá trị trên TXĐ tự nhiên hoặc miền ràng buộc cho hàm bậc nhất, bậc hai, phân thức bậc 1/1 & 2/2, căn thức, trị tuyệt đối, mũ/lôgarit, a·sin+b·cos, piecewise và hàm tổng quát.',
+    signature: 'computeRange(target: EvaluableTarget, options?: ComputeRangeOptions): RangeResult',
+    exampleCode: `import { computeRange } from 'fastcalc';
+
+const rat = computeRange('(x^2 + x + 1)/(x^2 + 1)');
+const trig = computeRange('3*sin(2*x) - 4*cos(2*x) + 1');
+return {
+  ratRange: rat.notation,
+  ratMin: rat.min?.exact,
+  ratMax: rat.max?.exact,
+  trigRange: trig.notation,
+  method: trig.method,
+};`,
+  },
+  computeSymmetry: {
+    title: 'Xét tính chẵn, tính lẻ của hàm số (computeSymmetry)',
+    summary: 'Kiểm tra tính đối xứng qua 0 của tập xác định giải tích và đối chiếu f(-x) = ±f(x) để phân loại chính xác even, odd hoặc neither.',
+    signature: 'computeSymmetry(target: EvaluableTarget, options?: ComputeSymmetryOptions): SymmetryResult',
+    exampleCode: `import { computeSymmetry } from 'fastcalc';
+
+return {
+  cubic: computeSymmetry('x^3 - 5*x').symmetry,
+  semi: computeSymmetry('sqrt(4 - x^2)', { range: [0.1, 1.9] }).symmetry,
+  sqrtX: computeSymmetry('sqrt(x)').symmetry,
+  shiftedSin: computeSymmetry('sin(x) + 1').symmetry,
+};`,
+  },
+  computeInverse: {
+    title: 'Tìm hàm ngược f^-1(x) chính xác & kiểm tra đơn ánh 1-1',
+    summary: 'Kiểm tra đơn điệu 1-1, suy ra công thức biểu thức symbolic f^-1(x), miền xác định/giá trị ngược, FunctionEntity mới và bộ đánh giá số chính xác.',
+    signature: 'computeInverse(target: EvaluableTarget, options?: ComputeInverseOptions): InverseResult',
+    exampleCode: `import { computeInverse } from 'fastcalc';
+
+const inv = computeInverse('2*sqrt(x - 1) + 3');
+return {
+  isOneToOne: inv.isOneToOne,
+  inverseExpr: inv.inverseExpr,
+  inverseDomain: inv.inverseDomain?.notation,
+  atSeven: inv.evaluateInverse(7),
+};`,
+  },
+  createTransform: {
+    title: 'Biến đổi đồ thị (tịnh tiến, co giãn, đối xứng, trị tuyệt đối, chuỗi)',
+    summary: 'Tạo thực thể hàm mới từ các phép tịnh tiến f(x-dx)+dy, co giãn ky·f(kx·x), đối xứng Ox/Oy/O, biến đổi affine, absX/absY hoặc pipeline nhiều bước kèm lan truyền expr & domain.',
+    signature: 'createTransform(target: EvaluableTarget, transform: TransformInput, options?: CreateTransformOptions): FunctionEntity',
+    exampleCode: `import { createTransform, computeRange } from 'fastcalc';
+
+const g = createTransform('x^2', [{ kind: 'translate', dx: 1, dy: -4 }, 'absY']);
+return {
+  expr: g.expr,
+  atZero: g.evaluate(0),
+  atOne: g.evaluate(1),
+  range: computeRange(g).notation,
+};`,
+  },
+  computeQuadraticSignCondition: {
+    title: 'Xét dấu & định tham số m để tam thức bậc hai luôn giữ dấu trên R',
+    summary: 'Giải chính xác điều kiện tham số m để a(m)x² + b(m)x + c(m) luôn dương/âm/không âm/không dương ∀x ∈ ℝ, tự động xét trường hợp suy biến a(m) = 0 và tính biệt thức thu gọn.',
+    signature: 'computeQuadraticSignCondition(target: QuadraticSignTarget, options?: QuadraticSignConditionOptions): QuadraticSignConditionResult',
+    exampleCode: `import { computeQuadraticSignCondition } from 'fastcalc';
+
+const paramSign = computeQuadraticSignCondition('(m - 1)*x^2 + 2*(m - 1)*x + 3 > 0');
+const nonParam = computeQuadraticSignCondition('x^2 + x + 1 > 0');
+return {
+  discriminant: paramSign.discriminantExpr,
+  quadraticBranch: paramSign.quadraticCase.notation,
+  solution: paramSign.notation,
+  degenerateM1Holds: paramSign.degenerateCases[0]?.holdsForAllReal,
+  nonParamSatisfied: nonParam.satisfied,
+};`,
+  },
+  computeLinearFeasibleRegion: {
+    title: 'Tìm miền nghiệm hệ bất phương trình bậc nhất 2 ẩn (đa giác/tia vô hạn)',
+    summary: 'Giải chính xác theo phân số hữu tỉ BigRat miền nghiệm của hệ BPT bậc nhất 2 ẩn: xuất các đỉnh theo thứ tự ngược chiều kim đồng hồ, các cạnh, tia vô hạn (unbounded), diện tích đa giác và hàm kiểm tra thuộc miền.',
+    signature: 'computeLinearFeasibleRegion(constraints: readonly LinearConstraintInput[], options?: LinearFeasibleRegionOptions): LinearFeasibleRegionResult',
+    exampleCode: `import { computeLinearFeasibleRegion } from 'fastcalc';
+
+const region = computeLinearFeasibleRegion(['x + 2*y <= 8', '2*x + y <= 10', 'x >= 0', 'y >= 0']);
+return {
+  status: region.status,
+  vertices: region.vertices.map((v) => v.coords),
+  area: region.area?.exact,
+  containsInterior: region.contains(2, 2),
+  containsOutside: region.contains(5, 1),
+};`,
+  },
+  solveLinearProgram2D: {
+    title: 'Giải bài toán quy hoạch tuyến tính 2 ẩn (tối ưu F = ax + by + c)',
+    summary: 'Tìm giá trị lớn nhất / nhỏ nhất chính xác của hàm mục tiêu tuyến tính F = ax + by + c trên miền nghiệm BPT 2 ẩn, liệt kê mọi đỉnh tối ưu, phát hiện vô số nghiệm trên cạnh và trạng thái không bị chặn.',
+    signature: 'solveLinearProgram2D(spec: LinearProgram2DSpec, options?: LinearProgram2DOptions): LinearProgram2DResult',
+    exampleCode: `import { solveLinearProgram2D } from 'fastcalc';
+
+const lp = solveLinearProgram2D({
+  objective: 'F = 3*x + 2*y',
+  constraints: ['x + 2*y <= 8', '2*x + y <= 10', 'x >= 0', 'y >= 0'],
+});
+return {
+  status: lp.status,
+  maxValue: lp.max?.value.exact,
+  maxAt: lp.max?.optimalVertices.map((v) => v.coords),
+  minValue: lp.min?.value.exact,
+  vertexCount: lp.vertexEvaluations.length,
+};`,
+  },
+  convertAngle: {
+    title: 'Đổi đơn vị góc (Radian ↔ Độ ↔ Grad), DMS, góc phần tư & giá trị lượng giác',
+    summary: 'Chuyển đổi chính xác giữa Radian (dạng bội số π), Độ (kèm độ–phút–giây DMS) và Grad; chuẩn hóa góc về [0, 2π), xác định cung phần tư và giá trị lượng giác sin/cos/tan/cot đặc biệt.',
+    signature: 'convertAngle(input: NumberInput | string, options?: ConvertAngleOptions): ConvertAngleResult',
+    exampleCode: `import { convertAngle } from 'fastcalc';
+
+const rad = convertAngle('135°');
+const deg = convertAngle('3*pi/4', { to: 'deg' });
+return {
+  radExact: rad.exact,
+  degExact: deg.exact,
+  quadrant: rad.quadrant,
+  sin135: rad.trigValues.sin.exact,
+  cos135: rad.trigValues.cos.exact,
+  dms: rad.dms.formatted,
+};`,
+  },
+  computePeriod: {
+    title: 'Tìm chu kì tuần hoàn cơ bản T chính xác của hàm lượng giác',
+    summary: 'Phân tích chu kì tuần hoàn từng thành phần (sin, cos, tan, cot, bậc chẵn, |·|), tính bội chung nhỏ nhất hữu tỉ chính xác theo π, khử giao thoa điều hòa về chu kì T nhỏ nhất và hỗ trợ dò số.',
+    signature: 'computePeriod(target: EvaluableTarget, options?: ComputePeriodOptions): PeriodResult',
+    exampleCode: `import { computePeriod } from 'fastcalc';
+
+const sum = computePeriod('sin(2*x) + cos(3*x)');
+const pow4 = computePeriod('sin(x)^4 + cos(x)^4');
+const linear = computePeriod('x + sin(x)');
+return {
+  sumPeriodExact: sum.exact,
+  pow4PeriodExact: pow4.exact,
+  components: sum.componentPeriods.map((c) => c.exact),
+  linearPeriodic: linear.isPeriodic,
+};`,
+  },
+  transformTrig: {
+    title: 'Rút gọn & biến đổi công thức lượng giác (cộng, nhân đôi, hạ bậc, tích ↔ tổng)',
+    summary: 'Hỗ trợ rút gọn biểu thức & đồng nhất thức lượng giác (chuẩn hóa chuỗi điều hòa Fourier chính xác, cung liên kết, góc đặc biệt), công thức cộng/nhân đôi/nhân ba, hạ bậc, biến đổi tích thành tổng và tổng thành tích.',
+    signature: 'transformTrig(expr: string, options?: TrigTransformOptions): TrigTransformResult',
+    exampleCode: `import { transformTrig } from 'fastcalc';
+
+const simplified = transformTrig('(sin(x) + cos(x))^2 - sin(2*x)');
+const reduced = transformTrig('sin(x)^2', { mode: 'reduce-power' });
+const sumProd = transformTrig('sin(3*x) + sin(x)', { mode: 'sum-to-product' });
+const prodSum = transformTrig('sin(3*x)*cos(x)', { mode: 'product-to-sum' });
+return {
+  simplified: simplified.expr,
+  reduced: reduced.expr,
+  sumToProduct: sumProd.expr,
+  productToSum: prodSum.expr,
+  verified: simplified.verifiedEquivalence,
+};`,
+  },
+  solveTrigEquation: {
+    title: 'Giải phương trình lượng giác cơ bản & cổ điển (xuất họ nghiệm kπ / k2π)',
+    summary: 'Giải chính xác các PT lượng giác cơ bản (sin, cos, tan, cot), PT tương ứng f(u)=g(v), bậc nhất a·sin u + b·cos u = c, bậc hai/đa thức, đẳng cấp bậc 2, đối xứng sin+cos, tích/phân thức kèm lọc ĐKXĐ và nghiệm trên [a, b].',
+    signature: 'solveTrigEquation(target: string, options?: TrigEquationOptions): TrigEquationResult',
+    exampleCode: `import { solveTrigEquation } from 'fastcalc';
+
+const basic = solveTrigEquation('sin(2*x - pi/6) = sqrt(3)/2', { range: [0, Math.PI] });
+const classic = solveTrigEquation('sin(x) + sqrt(3)*cos(x) = 1');
+const homo = solveTrigEquation('sin(x)^2 - 3*sin(x)*cos(x) + 2*cos(x)^2 = 0');
+return {
+  basicType: basic.equationType,
+  basicFamilies: basic.families.map((f) => f.expr),
+  rangeRoots: basic.rangeSolutions.map((r) => r.exact),
+  classicFamilies: classic.families.map((f) => f.expr),
+  homoFamilies: homo.families.map((f) => f.expr),
+};`,
+  },
+  createSequence: {
+    title: 'Tạo thực thể dãy số (công thức tổng quát, truy hồi cấp k, CSC/CSN)',
+    summary: 'Khởi tạo thực thể dãy số uₙ theo biểu thức tường minh, hàm callback, hệ thức truy hồi cấp 1..k (tự tìm công thức tổng quát tuyến tính/Binet chính xác) hoặc CSC/CSN; tính số hạng & tổng riêng chính xác BigRat.',
+    signature: 'createSequence(spec: SequenceSpec, options?: CreateSequenceOptions): SequenceEntity',
+    exampleCode: `import { createSequence } from 'fastcalc';
+
+const ratSeq = createSequence('(2*n + 1)/(n + 1)');
+const fibSeq = createSequence({ recurrence: 'u1 + u2', initial: [1, 1] });
+return {
+  ratTermsExact: ratSeq.termsExact(4).map((t) => t.exact),
+  ratSum3Exact: ratSeq.partialSumExact(3).exact,
+  fibTerms: fibSeq.terms(7),
+  fibClosedForm: fibSeq.generalTermExpr,
+};`,
+  },
+  computeSequenceAnalysis: {
+    title: 'Khảo sát dãy số: tăng/giảm, bị chặn, sai phân & nhận diện CSC/CSN',
+    summary: 'Khảo sát toàn diện tính đơn điệu (tăng ngặt, giảm ngặt, không đổi, đan dấu) & tính bị chặn (trên/dưới) kèm chứng minh giải tích cho dãy hữu tỉ/CSC/CSN, bảng sai phân, tỉ số liên tiếp và gợi ý hội tụ.',
+    signature: 'computeSequenceAnalysis(target: SequenceTarget, options?: SequenceAnalysisOptions): SequenceAnalysisResult',
+    exampleCode: `import { computeSequenceAnalysis } from 'fastcalc';
+
+const rational = computeSequenceAnalysis('(2*n + 1)/(n + 1)');
+const ap = computeSequenceAnalysis('3*n - 2');
+return {
+  rationalMono: rational.monotonicity,
+  rationalProof: rational.monotonicityProof,
+  rationalBounds: [rational.lowerBound?.exact, rational.upperBound?.exact],
+  rationalBounded: rational.isBounded,
+  apDetected: ap.isArithmetic,
+  apDiff: ap.arithmeticDiff?.exact,
+};`,
+  },
+  computeProgression: {
+    title: 'Tính toán & giải ngược Cấp số cộng, Cấp số nhân & CSN lùi vô hạn',
+    summary: 'Giải bài toán thuận & ngược cho Cấp số cộng (u₁, d) và Cấp số nhân (u₁, q) từ các giả thiết số hạng/tổng bất kỳ với phân số/căn bậc hai chính xác, hỗ trợ đa nhánh nghiệm ±q và tổng CSN lùi vô hạn |q| < 1.',
+    signature: 'computeProgression(spec: ProgressionSpec, options?: ProgressionOptions): ProgressionResult',
+    exampleCode: `import { computeProgression } from 'fastcalc';
+
+const apInv = computeProgression({ type: 'arithmetic', terms: [[3, 7], [7, 19]], n: 10 });
+const gpInv = computeProgression({ type: 'geometric', terms: [[2, 6], [4, 54]], n: 5 });
+const infGp = computeProgression({ type: 'geometric', u1: '3/2', q: '1/3' });
+return {
+  apU1: apInv.u1.exact,
+  apDiff: apInv.step.exact,
+  apSum10: apInv.sumAtN?.exact,
+  gpBranches: gpInv.branches.map((b) => ({ u1: b.u1.exact, q: b.step.exact, s5: b.sumAtN?.exact })),
+  infSum: infGp.infiniteSum?.exact,
+};`,
+  },
 };

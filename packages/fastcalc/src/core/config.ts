@@ -10,6 +10,7 @@ let globalSetup: ContextSettings = Object.freeze({
   locale: 'vi',
   theme: 'sgk-vietnam',
   tolerance: 1e-9,
+  angleUnit: 'rad',
 });
 
 function parseSemver(v: string): readonly [number, number, number] {
@@ -45,7 +46,7 @@ export function requireVersion(minVersion: string): void {
 /** Update global default setup options. */
 export function configureGlobal(options: GlobalSetupOptions): ContextSettings {
   assertPlainObject(options, 'configureGlobal');
-  rejectUnknownKeys(options as Record<string, unknown>, ['locale', 'theme', 'tolerance'], 'configureGlobal');
+  rejectUnknownKeys(options as Record<string, unknown>, ['locale', 'theme', 'tolerance', 'angleUnit'], 'configureGlobal');
   const locale = options.locale ?? globalSetup.locale;
   if (locale !== 'vi' && locale !== 'en') {
     throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'configureGlobal', `Unsupported locale "${String(locale)}".`);
@@ -59,7 +60,11 @@ export function configureGlobal(options: GlobalSetupOptions): ContextSettings {
   if (tolerance <= 0) {
     throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'configureGlobal', 'Tolerance must be > 0.');
   }
-  globalSetup = deepFreeze({ locale, theme, tolerance });
+  const angleUnit = options.angleUnit ?? globalSetup.angleUnit;
+  if (angleUnit !== 'rad' && angleUnit !== 'deg') {
+    throw new FastCalcError(FASTCALC_ERROR_CODES.INVALID_INPUT, 'configureGlobal', `Unsupported angleUnit "${String(angleUnit)}". Expected "rad" or "deg".`);
+  }
+  globalSetup = deepFreeze({ locale, theme, tolerance, angleUnit });
   return globalSetup;
 }
 

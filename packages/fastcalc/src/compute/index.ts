@@ -20,8 +20,24 @@ import {
   validateFinite,
   validateRange,
 } from '../internal/validation/index.js';
-import type { AbortSignalLike, Point2D } from '../types/index.js';
+import type {
+  AbortSignalLike,
+  DomainCondition,
+  ExactScalar,
+  IntervalSetEntity,
+  IntervalSetInput,
+  Point2D,
+} from '../types/index.js';
+import {
+  analyzeExactDomain,
+  analyzeSymbolicInverse,
+  computeRange,
+  isIntervalSetSymmetricAboutZero,
+  resolveTargetInfo,
+} from './general-functions.js';
+import { buildIntervalEntity, intersectIntervals } from './intervals.js';
 
+export { computeRange };
 export type EvaluableTarget = string | ScalarFn | FunctionEntity | PiecewiseEntity;
 
 const MAX_STEPS = 100_000;
@@ -210,11 +226,21 @@ export function computeArea(target: EvaluableTarget, options: ComputeAreaOptions
 
 export interface ComputeDomainOptions {
   readonly range?: readonly [number, number] | undefined;
+  readonly variable?: string | undefined;
   readonly samples?: number | undefined;
   readonly signal?: AbortSignalLike | undefined;
 }
 
 export interface DomainResult {
+  readonly kind: 'domain-analysis';
+  readonly isExact: boolean;
+  readonly domainSet: IntervalSetEntity | null;
+  readonly notation: string;
+  readonly latex: string;
+  readonly isAllReal: boolean;
+  readonly exactExcludedPoints: readonly ExactScalar[];
+  readonly conditions: readonly DomainCondition[];
+  readonly contains: (x: number) => boolean;
   readonly intervals: readonly (readonly [number, number])[];
   readonly excludedPoints: readonly number[];
   readonly isAllRealInRange: boolean;
@@ -222,12 +248,88 @@ export interface DomainResult {
 
 export function computeDomain(target: EvaluableTarget, options: ComputeDomainOptions = {}): DomainResult {
   assertPlainObject(options, 'computeDomain');
-  rejectUnknownKeys(options, ['range', 'samples', 'signal'], 'computeDomain');
+  rejectUnknownKeys(options, ['range', 'variable', 'samples', 'signal'], 'computeDomain');
   checkAborted(options.signal, 'computeDomain');
   const [min, max] = options.range ? validateRange(options.range, 'computeDomain') : ([-10, 10] as const);
-  const samples = options.samples !== undefined ? Math.max(20, Math.round(validateFinite(options.samples, 'computeDomain', 'samples'))) : 400;
+  const samples =
+    options.samples !== undefined
+      ? Math.max(20, Math.round(validateFinite(options.samples, 'computeDomain', 'samples')))
+      : 400;
   enforceLimit(samples, MAX_STEPS, 'computeDomain', 'samples');
-  const fn = toScalarFn(target, 'computeDomain');
+
+  const resolved = resolveTargetInfo(target, options.variable, 'computeDomain');
+  const fn = resolved.fn;
+  const exact = analyzeExactDomain(target, { variable: resolved.variable, operation: 'computeDomain' });
+
+  if (exact.domainSet) {
+    const clipped = intersectIntervals(exact.domainSet.intervals, [
+      { start: min, end: max, startOpen: false, endOpen: false },
+    ]);
+    const intervals: readonly [number, number][] = clipped.map((iv) => [iv.start, iv.end] as const);
+    const excludedPoints: number[] = [];
+    const pushExcluded = (val: number) => {
+      const clean = Math.abs(val) < 1e-12 ? 0 : Number(val.toFixed(6));
+      if (excludedPoints.every((e) => Math.abs(e - clean) > 1e-6)) {
+        excludedPoints.push(clean);
+      }
+    };
+
+    const step = (max - min) / samples;
+    for (let i = 0; i <= samples; i += 1) {
+      if (i % 200 === 0) checkAborted(options.signal, 'computeDomain');
+      const x = i === samples ? max : min + i * step;
+      if (!exact.domainSet.contains(x)) {
+        pushExcluded(x);
+      }
+    }
+    for (const ex of exact.exactExcludedPoints) {
+      if (ex.value >= min - 1e-12 && ex.value <= max + 1e-12) {
+        pushExcluded(ex.value);
+      }
+    }
+    excludedPoints.sort((a, b) => a - b);
+
+    const isAllRealInRange =
+      clipped.length === 1 &&
+      Math.abs(clipped[0]!.start - min) <= 1e-12 &&
+      Math.abs(clipped[0]!.end - max) <= 1e-12 &&
+      !clipped[0]!.startOpen &&
+      !clipped[0]!.endOpen;
+
+    return deepFreeze({
+      kind: 'domain-analysis',
+      isExact: exact.isExact,
+      domainSet: exact.domainSet,
+      notation: exact.notation,
+      latex: exact.latex,
+      isAllReal: exact.isAllReal,
+      exactExcludedPoints: exact.exactExcludedPoints,
+      conditions: exact.conditions,
+      contains: exact.domainSet.contains,
+      intervals,
+      excludedPoints,
+      isAllRealInRange,
+    });
+  }
+
+  const asymChecks: Array<(x: number) => boolean> = [];
+  for (const cond of exact.conditions) {
+    if (cond.kind === 'trig-asymptote') {
+      const lhsExpr = cond.conditionExpr.replace(/\s*!=\s*0$/, '').trim();
+      try {
+        const compiled = compileExpression(lhsExpr);
+        const activeVar = resolved.variable;
+        asymChecks.push((x) => Math.abs(compiled({ [activeVar]: x })) > 1e-12);
+      } catch {
+        // ignore unparseable condition
+      }
+    }
+  }
+  const isValidAt = (x: number): boolean =>
+    typeof x === 'number' &&
+    Number.isFinite(x) &&
+    Number.isFinite(fn(x)) &&
+    asymChecks.every((chk) => chk(x));
 
   const intervals: [number, number][] = [];
   const excludedPoints: number[] = [];
@@ -238,8 +340,7 @@ export function computeDomain(target: EvaluableTarget, options: ComputeDomainOpt
   for (let i = 0; i <= samples; i += 1) {
     if (i % 200 === 0) checkAborted(options.signal, 'computeDomain');
     const x = i === samples ? max : min + i * step;
-    const y = fn(x);
-    const valid = Number.isFinite(y);
+    const valid = isValidAt(x);
     if (valid) {
       if (start === null) start = x;
       prevX = x;
@@ -255,7 +356,23 @@ export function computeDomain(target: EvaluableTarget, options: ComputeDomainOpt
     intervals.push([start, max]);
   }
 
+  const sampledSet = buildIntervalEntity(
+    intervals.map(([a, b]) => ({ start: a, end: b, startOpen: false, endOpen: false })),
+    {},
+    'computeDomain',
+  );
+  const containsFn = (x: number): boolean => isValidAt(x);
+
   return deepFreeze({
+    kind: 'domain-analysis',
+    isExact: false,
+    domainSet: null,
+    notation: exact.notation || sampledSet.notation,
+    latex: exact.latex || sampledSet.latex,
+    isAllReal: false,
+    exactExcludedPoints: [],
+    conditions: exact.conditions,
+    contains: containsFn,
     intervals,
     excludedPoints,
     isAllRealInRange: excludedPoints.length === 0,
@@ -482,6 +599,7 @@ export function computeValueTable(target: EvaluableTarget, options: ComputeValue
 
 export interface ComputeSymmetryOptions {
   readonly range?: readonly [number, number] | undefined;
+  readonly variable?: string | undefined;
   readonly samples?: number | undefined;
   readonly tolerance?: number | undefined;
 }
@@ -494,24 +612,52 @@ export interface SymmetryResult {
 
 export function computeSymmetry(target: EvaluableTarget, options: ComputeSymmetryOptions = {}): SymmetryResult {
   assertPlainObject(options, 'computeSymmetry');
-  rejectUnknownKeys(options, ['range', 'samples', 'tolerance'], 'computeSymmetry');
+  rejectUnknownKeys(options, ['range', 'variable', 'samples', 'tolerance'], 'computeSymmetry');
   const [min, max] = options.range ? validateRange(options.range, 'computeSymmetry') : ([0.1, 5] as const);
-  const samples = options.samples !== undefined ? Math.max(5, Math.round(validateFinite(options.samples, 'computeSymmetry', 'samples'))) : 25;
+  const samples =
+    options.samples !== undefined
+      ? Math.max(5, Math.round(validateFinite(options.samples, 'computeSymmetry', 'samples')))
+      : 25;
   const tol = options.tolerance !== undefined ? validateFinite(options.tolerance, 'computeSymmetry', 'tolerance') : 1e-6;
-  const fn = toScalarFn(target, 'computeSymmetry');
+
+  const resolved = resolveTargetInfo(target, options.variable, 'computeSymmetry');
+  const fn = resolved.fn;
+  const exactDomain = analyzeExactDomain(target, { variable: resolved.variable, operation: 'computeSymmetry' });
+  if (exactDomain.isExact && exactDomain.domainSet && !isIntervalSetSymmetricAboutZero(exactDomain.domainSet)) {
+    return deepFreeze({ symmetry: 'neither', isEven: false, isOdd: false });
+  }
 
   let even = true;
   let odd = true;
+  let validPairs = 0;
   const step = (max - min) / samples;
 
   for (let i = 0; i <= samples; i += 1) {
     const x = min + i * step;
     const fp = fn(x);
     const fm = fn(-x);
-    if (!Number.isFinite(fp) || !Number.isFinite(fm)) continue;
+    const pFin = Number.isFinite(fp);
+    const mFin = Number.isFinite(fm);
+    if (pFin !== mFin) {
+      even = false;
+      odd = false;
+      break;
+    }
+    if (!pFin && !mFin) continue;
+    validPairs += 1;
     if (Math.abs(fp - fm) > tol) even = false;
     if (Math.abs(fp + fm) > tol) odd = false;
     if (!even && !odd) break;
+  }
+
+  if (validPairs === 0) {
+    even = false;
+    odd = false;
+  } else if (odd) {
+    const y0 = fn(0);
+    if (Number.isFinite(y0) && Math.abs(y0) > tol) {
+      odd = false;
+    }
   }
 
   const symmetry = even ? 'even' : odd ? 'odd' : 'neither';
@@ -1101,48 +1247,135 @@ export function computeDifferentiability(
 }
 
 export interface ComputeInverseOptions {
-  readonly range: readonly [number, number];
+  readonly range?: readonly [number, number] | undefined;
+  readonly domain?: IntervalSetInput | readonly [number, number] | undefined;
+  readonly variable?: string | undefined;
   readonly samples?: number | undefined;
 }
 
 export interface InverseResult {
   readonly isMonotonic: boolean;
+  readonly isOneToOne: boolean;
   readonly direction: 'increasing' | 'decreasing' | 'non-monotonic';
+  readonly isExact: boolean;
+  readonly inverseExpr: string | null;
+  readonly inverseLatex: string | null;
+  readonly inverseFunction: FunctionEntity | null;
+  readonly inverseDomain: IntervalSetEntity | null;
+  readonly inverseRange: IntervalSetEntity | null;
   readonly points: readonly Point2D[];
   readonly evaluateInverse: (y: number) => number | null;
 }
 
-export function computeInverse(target: EvaluableTarget, options: ComputeInverseOptions): InverseResult {
+export function computeInverse(target: EvaluableTarget, options: ComputeInverseOptions = {}): InverseResult {
   assertPlainObject(options, 'computeInverse');
-  rejectUnknownKeys(options, ['range', 'samples'], 'computeInverse');
-  const [a, b] = validateRange(options.range, 'computeInverse');
-  const samples = options.samples !== undefined ? Math.max(10, Math.round(validateFinite(options.samples, 'computeInverse', 'samples'))) : 100;
-  const fn = toScalarFn(target, 'computeInverse');
+  rejectUnknownKeys(options, ['range', 'domain', 'variable', 'samples'], 'computeInverse');
+  const samples =
+    options.samples !== undefined
+      ? Math.max(10, Math.round(validateFinite(options.samples, 'computeInverse', 'samples')))
+      : 100;
+
+  const resolved = resolveTargetInfo(target, options.variable, 'computeInverse');
+  const fn = resolved.fn;
+
+  const explicitRange = options.range ? validateRange(options.range, 'computeInverse') : undefined;
+  const symbolic = analyzeSymbolicInverse(target, {
+    range: explicitRange,
+    domain: options.domain,
+    variable: resolved.variable,
+  });
+
+  const sampleBounds: readonly [number, number] =
+    explicitRange ??
+    (symbolic?.inverseRange &&
+    symbolic.inverseRange.intervals.length > 0 &&
+    Number.isFinite(symbolic.inverseRange.intervals[0]!.start) &&
+    Number.isFinite(symbolic.inverseRange.intervals[symbolic.inverseRange.intervals.length - 1]!.end)
+      ? ([
+          symbolic.inverseRange.intervals[0]!.start,
+          symbolic.inverseRange.intervals[symbolic.inverseRange.intervals.length - 1]!.end,
+        ] as const)
+      : ([-5, 5] as const));
+
+  const [a, b] = sampleBounds;
+  const points: Point2D[] = [];
+  for (let i = 0; i <= samples; i += 1) {
+    const x = a + ((b - a) * i) / samples;
+    const y = fn(x);
+    if (Number.isFinite(y)) points.push([y, x]);
+  }
+
+  if (symbolic !== null) {
+    const evaluateInverse = (yTarget: number): number | null => {
+      if (!symbolic.isOneToOne || !symbolic.inverseFunction || !Number.isFinite(yTarget)) return null;
+      if (symbolic.inverseDomain && !symbolic.inverseDomain.contains(yTarget)) return null;
+      const val = symbolic.inverseFunction.evaluate(yTarget);
+      if (!Number.isFinite(val)) return null;
+      return Math.abs(val) < 1e-12 ? 0 : val;
+    };
+
+    return deepFreeze({
+      isMonotonic: symbolic.isMonotonic,
+      isOneToOne: symbolic.isOneToOne,
+      direction: symbolic.direction,
+      isExact: symbolic.isExact,
+      inverseExpr: symbolic.inverseExpr,
+      inverseLatex: symbolic.inverseLatex,
+      inverseFunction: symbolic.inverseFunction,
+      inverseDomain: symbolic.inverseDomain,
+      inverseRange: symbolic.inverseRange,
+      points,
+      evaluateInverse,
+    });
+  }
 
   let inc = true;
   let dec = true;
-  const points: Point2D[] = [];
+  let changed = false;
+  let hasInvalid = false;
   let prevY = fn(a);
-  points.push([prevY, a]);
+  if (!Number.isFinite(prevY)) hasInvalid = true;
 
   for (let i = 1; i <= samples; i += 1) {
     const x = a + ((b - a) * i) / samples;
     const y = fn(x);
+    if (!Number.isFinite(y)) {
+      hasInvalid = true;
+      break;
+    }
     if (y < prevY - 1e-12) inc = false;
     if (y > prevY + 1e-12) dec = false;
+    if (Math.abs(y - prevY) > 1e-10) changed = true;
     prevY = y;
-    if (Number.isFinite(y)) points.push([y, x]);
   }
 
+  if (hasInvalid || !changed) {
+    inc = false;
+    dec = false;
+  }
+
+  const isMonotonic = inc || dec;
   const direction = inc ? 'increasing' : dec ? 'decreasing' : 'non-monotonic';
   const evaluateInverse = (yTarget: number): number | null => {
-    if (!inc && !dec) return null;
+    if (!isMonotonic || !Number.isFinite(yTarget)) return null;
     return bisectRoot((x) => fn(x) - yTarget, a, b, 1e-9);
   };
+  const inverseRange = buildIntervalEntity(
+    [{ start: a, end: b, startOpen: false, endOpen: false }],
+    {},
+    'computeInverse',
+  );
 
   return deepFreeze({
-    isMonotonic: inc || dec,
+    isMonotonic,
+    isOneToOne: isMonotonic,
     direction,
+    isExact: false,
+    inverseExpr: null,
+    inverseLatex: null,
+    inverseFunction: null,
+    inverseDomain: null,
+    inverseRange,
     points,
     evaluateInverse,
   });
